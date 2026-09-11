@@ -93,12 +93,33 @@ public class XlsxProcessor extends CommonDataProcessor implements DataProcessor 
 
 	/**
 	 * {@inheritDoc}
-	 * The number of columns is the width of the widest row, as rows end at their last non-empty cell.
+	 * The number of attributes is the width of the widest row, as rows end at their last non-empty cell.
 	 */
 	@Override
-	public int getNumberColumns(final InputStream data, final FileConfigurationEntity fileConfiguration)
+	public List<String> getAttributeNames(final InputStream data, final FileConfigurationEntity fileConfiguration)
 			throws InternalIOException {
-		return withRows(data, XlsxProcessor::getNumberColumns);
+		final XlsxFileConfigurationEntity xlsxFileConfiguration = (XlsxFileConfigurationEntity) fileConfiguration;
+
+		return withRows(data, rows -> {
+			final Iterator<Row> rowIterator = rows.iterator();
+			if (!rowIterator.hasNext()) {
+				return List.of();
+			}
+
+			final Row firstRow = rowIterator.next();
+			final List<@Nullable String> firstValues = getRawValues(firstRow, firstRow.getCellCount());
+			int numberColumns = getWidth(firstRow);
+			while (rowIterator.hasNext()) {
+				numberColumns = Math.max(numberColumns, getWidth(rowIterator.next()));
+			}
+
+			if (Boolean.TRUE.equals(xlsxFileConfiguration.getHasHeader())) {
+				return normalizeColumnNames(toHeaderValues(firstValues, numberColumns).toArray(new String[0]));
+			} else {
+				// Names are unknown, but the number of attributes is still required
+				return Collections.nCopies(numberColumns, "");
+			}
+		});
 	}
 
 	/**

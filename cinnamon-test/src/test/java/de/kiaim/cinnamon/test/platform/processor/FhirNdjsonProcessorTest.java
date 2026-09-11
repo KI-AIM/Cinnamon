@@ -61,7 +61,7 @@ public class FhirNdjsonProcessorTest extends ContextRequiredTest {
 		var fileConfiguration = new FhirNdjsonFileConfigurationEntity();
 
 		var numberColumns = assertDoesNotThrow(
-				() -> fhirNdjsonProcessor.getNumberColumns(toStream(ndjson), fileConfiguration));
+				() -> fhirNdjsonProcessor.getAttributeNames(toStream(ndjson), fileConfiguration).size());
 		assertTrue(numberColumns > 0);
 
 		// MOST_GENERAL because valueQuantity.value contains as many integers as decimals in the sampled rows

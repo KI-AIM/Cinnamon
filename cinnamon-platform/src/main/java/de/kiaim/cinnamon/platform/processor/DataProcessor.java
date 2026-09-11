@@ -18,6 +18,7 @@ import de.kiaim.cinnamon.model.configuration.data.file.FileType;
 
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.List;
 
 public interface DataProcessor {
 
@@ -79,7 +80,7 @@ public interface DataProcessor {
 	 * Analyzes the file after the file or the file configuration has been stored.
 	 * Implementations can derive metadata that is expensive to compute and store it in the file configuration,
 	 * so it can be reused by the other methods instead of reading the whole file again.
-	 * Called before {@link #getNumberColumns(InputStream, FileConfigurationEntity)}.
+	 * Called before {@link #getAttributeNames(InputStream, FileConfigurationEntity)}.
 	 *
 	 * @param data              The raw data InputStream.
 	 * @param fileConfiguration Configuration describing the format of the data. Can be modified.
@@ -90,16 +91,18 @@ public interface DataProcessor {
 	}
 
 	/**
-	 * Returns the number of columns in the given data.
+	 * Returns a list of attribute names in the given data.
+	 * If the file has a natural order of the attributes, the names should be returned in that order.
 	 * This method might be called directly after the estimation.
-	 * Implementations must be able to handle the value returned by {@link #estimateFileConfiguration(LobWrapperEntity, FileCompatibilityEntity)}.
+	 * Implementations must be able to handle the value returned by
+	 * {@link #estimateFileConfiguration(LobWrapperEntity, FileCompatibilityEntity)}.
 	 *
 	 * @param data              The raw data InputStream
 	 * @param fileConfiguration Configuration describing the format of the data.
-	 * @return The number of columns in the data.
+	 * @return The names of the attributes in the data.
 	 * @throws InternalIOException If reading the data failed.
 	 */
-	int getNumberColumns(InputStream data, FileConfigurationEntity fileConfiguration) throws InternalIOException;
+	List<String> getAttributeNames(InputStream data, FileConfigurationEntity fileConfiguration) throws InternalIOException;
 
 	/**
 	 * Receives data from the frontend, converts it to

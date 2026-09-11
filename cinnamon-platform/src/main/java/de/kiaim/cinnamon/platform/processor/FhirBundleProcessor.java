@@ -188,18 +188,19 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 
 	/**
 	 * {@inheritDoc}
+	 * Returns the column names of the derived data configuration, which contain the FHIR paths.
 	 */
 	@Override
-	public int getNumberColumns(final InputStream data, final FileConfigurationEntity fileConfiguration
+	public List<String> getAttributeNames(final InputStream data, final FileConfigurationEntity fileConfiguration
 	) throws InternalIOException {
 		final FhirBundleFileConfigurationEntity fhirFileConfiguration = (FhirBundleFileConfigurationEntity) fileConfiguration;
 		if (!fhirFileConfiguration.isConfigured()) {
 			// The resource type can be null after the estimation
-			return 0;
+			return List.of();
 		}
 
 		return getDerivedDataConfiguration(fhirFileConfiguration, () -> getTable(data, fhirFileConfiguration))
-				.getConfigurations().size();
+				.getColumnNames();
 	}
 
 	/**

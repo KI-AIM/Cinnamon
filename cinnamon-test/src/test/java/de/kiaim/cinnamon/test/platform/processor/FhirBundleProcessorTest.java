@@ -197,7 +197,7 @@ public class FhirBundleProcessorTest extends ContextRequiredTest {
 
 		// The stored configuration is used, so the file is not read again
 		var unreadable = new ByteArrayInputStream("not a bundle".getBytes());
-		assertEquals(13, assertDoesNotThrow(() -> fhirBundleProcessor.getNumberColumns(unreadable, fileConfiguration)));
+		assertEquals(13, assertDoesNotThrow(() -> fhirBundleProcessor.getAttributeNames(unreadable, fileConfiguration).size()));
 		var estimation = assertDoesNotThrow(
 				() -> fhirBundleProcessor.estimateDataConfiguration(unreadable, fileConfiguration,
 				                                                    DatatypeEstimationAlgorithm.MOST_ESTIMATED));

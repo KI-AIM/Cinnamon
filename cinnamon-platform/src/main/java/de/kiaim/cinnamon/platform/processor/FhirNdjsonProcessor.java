@@ -111,12 +111,16 @@ public class FhirNdjsonProcessor implements DataProcessor {
 				fhirBundleProcessor.deriveDataConfiguration(getTable(data)));
 	}
 
+	/**
+	 * {@inheritDoc}
+	 * Returns the column names of the derived data configuration, which contain the FHIR paths.
+	 */
 	@Override
-	public int getNumberColumns(final InputStream data, final FileConfigurationEntity fileConfiguration
+	public List<String> getAttributeNames(final InputStream data, final FileConfigurationEntity fileConfiguration
 	) throws InternalIOException {
 		return fhirBundleProcessor.getDerivedDataConfiguration((FhirNdjsonFileConfigurationEntity) fileConfiguration,
 		                                                       () -> getTable(data))
-		                          .getConfigurations().size();
+		                          .getColumnNames();
 	}
 
 	@Override

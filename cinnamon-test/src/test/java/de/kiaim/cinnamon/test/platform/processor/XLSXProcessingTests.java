@@ -117,12 +117,12 @@ public class XLSXProcessingTests {
 
 
     @Test
-    void getNumberColumnsCountsColumnsNotRows() throws IOException {
+    void getAttributeNamesCountsColumnsNotRows() throws IOException {
         // 6 rows (header + 5 data rows) with 5 columns
         final FileConfigurationEntity fileConfiguration = FileConfigurationTestHelper.generateFileConfiguration(FileType.XLSX, true);
 
         final int numberColumns = assertDoesNotThrow(
-                () -> xlsxProcessor.getNumberColumns(new FileInputStream("src/test/resources/xlsx_test_with_header.xlsx"), fileConfiguration));
+                () -> xlsxProcessor.getAttributeNames(new FileInputStream("src/test/resources/xlsx_test_with_header.xlsx"), fileConfiguration).size());
 
         assertEquals(5, numberColumns);
     }
@@ -145,8 +145,8 @@ public class XLSXProcessingTests {
                 new ColumnConfiguration(1, "name", DataType.STRING, DataScale.NOMINAL, new ArrayList<>())
         ));
 
-        assertEquals(2, assertDoesNotThrow(() -> xlsxProcessor.getNumberColumns(
-                new ByteArrayInputStream(xlsx.toByteArray()), fileConfiguration)));
+        assertEquals(2, assertDoesNotThrow(() -> xlsxProcessor.getAttributeNames(
+                new ByteArrayInputStream(xlsx.toByteArray()), fileConfiguration).size()));
 
         final TransformationResult result = assertDoesNotThrow(
                 () -> xlsxProcessor.read(new ByteArrayInputStream(xlsx.toByteArray()), fileConfiguration, config));
@@ -175,8 +175,8 @@ public class XLSXProcessingTests {
                                                               fileConfiguration,
                                                               DatatypeEstimationAlgorithm.MOST_ESTIMATED));
         assertEquals(2, estimation.getDataConfiguration().getConfigurations().size());
-        assertEquals(2, assertDoesNotThrow(() -> xlsxProcessor.getNumberColumns(
-                new ByteArrayInputStream(xlsx.toByteArray()), fileConfiguration)));
+        assertEquals(2, assertDoesNotThrow(() -> xlsxProcessor.getAttributeNames(
+                new ByteArrayInputStream(xlsx.toByteArray()), fileConfiguration).size()));
     }
 
     @Test

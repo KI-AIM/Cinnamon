@@ -33,4 +33,9 @@ export class FileInformation {
      * Otherwise, the value is null.
      */
     fhirSortPaths: Record<string, Record<string, number>> | null;
+
+    /**
+     * Number of attributes in the file.
+     */
+    numberOfAttributes: number;
 }

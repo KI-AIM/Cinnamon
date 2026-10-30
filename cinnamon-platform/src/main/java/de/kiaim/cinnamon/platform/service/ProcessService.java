@@ -700,12 +700,8 @@ public class ProcessService {
 										new CsvFileConfiguration());
 
 								final DataConfiguration resultDataConfiguration = process.getProject().getOriginalData()
-								                                                         .getDataSet()
+								                                                         .getImportConfiguration()
 								                                                         .getDataConfiguration();
-								// TODO estimate config if we enable data type changes
-//								final DataConfiguration resultDataConfiguration = csvProcessor.estimateDataConfiguration(
-//										value.getInputStream(), fileConfigurationEntity,
-//										DatatypeEstimationAlgorithm.MOST_GENERAL);
 								final TransformationResult transformationResult = csvProcessor.read(
 										value.getInputStream(),
 										fileConfigurationEntity,
@@ -724,7 +720,7 @@ public class ProcessService {
 								// Validate the values like for the DATA encoding, so values violating the
 								// configuration are stored as transformation errors
 								final DataConfiguration resultDataConfiguration = process.getProject().getOriginalData()
-								                                                         .getDataSet()
+								                                                         .getImportConfiguration()
 								                                                         .getDataConfiguration();
 								final TransformationResult transformationResult = dataSetJsonReader.read(
 										value.getInputStream(), resultDataConfiguration);

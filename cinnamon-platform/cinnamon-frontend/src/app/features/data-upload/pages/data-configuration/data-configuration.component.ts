@@ -17,7 +17,6 @@ import { ConfigurationInputType } from "@shared/model/configuration-input-type";
 import { AttributeImportOverview, MissingAttribute } from "@shared/model/attribute-import-overview";
 import { ColumnConfiguration } from "@shared/model/column-configuration";
 import { DataScale, DataScaleMetadata } from "@shared/model/data-scale";
-import { DataSetInfo } from "@shared/model/data-set-info";
 import { DataType } from "@shared/model/data-type";
 import { DateFormatConfiguration } from "@shared/model/date-format-configuration";
 import { DateTimeFormatConfiguration } from "@shared/model/date-time-format-configuration";
@@ -29,21 +28,11 @@ import { TextLanguageConfiguration } from "@shared/model/text-language-configura
 import { ErrorHandlingService } from "@shared/services/error-handling.service";
 import { StatusService } from "@shared/services/status.service";
 import { plainToInstance } from 'class-transformer';
-import {
-    catchError,
-    combineLatest,
-    debounceTime,
-    distinctUntilChanged,
-    map,
-    Observable,
-    of,
-    switchMap,
-    tap
-} from "rxjs";
+import { combineLatest, debounceTime, distinctUntilChanged, map, Observable, of, switchMap, tap } from "rxjs";
 import { Steps } from 'src/app/core/enums/steps';
 import { DataConfiguration } from 'src/app/shared/model/data-configuration';
 import { FileType } from 'src/app/shared/model/file-configuration';
-import { DataConfigurationService } from 'src/app/shared/services/data-configuration.service';
+import { DataConfigurationService, DataSetConfiguration } from 'src/app/shared/services/data-configuration.service';
 import { DataService } from 'src/app/shared/services/data.service';
 import { LoadingService } from 'src/app/shared/services/loading.service';
 import {
@@ -76,7 +65,6 @@ export class DataConfigurationComponent implements OnInit {
 
     protected pageData$: Observable<{
         dataConfiguration: DataConfiguration,
-        dataSetInfo: DataSetInfo | null,
         fileInformation: FileInformation,
         fileType: FileType | null,
         locked: LockedInformation,
@@ -111,31 +99,27 @@ export class DataConfigurationComponent implements OnInit {
     ngOnInit(): void {
 
         this.pageData$ = combineLatest({
-            dataSetInfo: this.dataSetInfoService.getDataSetInfoOriginal$().pipe(
-                tap(value => {
-                    if (this.configuration.localDataSetConfiguration !== null) {
-                        this.createDataSetConfigurationForm(this.configuration.localDataSetConfiguration.createHoldOutSplit, this.configuration.localDataSetConfiguration.holdOutSplitPercentage);
-                    } else {
-                        this.createDataSetConfigurationForm(value.hasHoldOutSplit, value.holdOutPercentage);
-                    }
-                }),
-                catchError(error => {
-                    this.handleError(error);
-                    return of(null);
-                }),
-            ),
             fileInformation: this.fileService.fileInfo$,
             fileType: this.fileService.fileInfo$.pipe(
                 map(fileInformation => fileInformation.type),
             ),
-            locked: this.stateManagementService.currentStepLocked$.pipe(
-                tap(value => {
-                    this.setFormEnabled(this.dataSetConfigurationForm, value.isLocked);
-                    this.setFormEnabled(this.attributeConfigurationForm, value.isLocked);
-                }),
-            ),
+            locked: this.stateManagementService.currentStepLocked$,
             status: this.statusService.statusNonNull$,
         }).pipe(
+            switchMap(value => {
+                // Create the form for the dataset configuration
+                if (this.configuration.localDataSetConfiguration !== null) {
+                    this.createDataSetConfigurationForm(this.configuration.localDataSetConfiguration);
+                    return of(value);
+                } else {
+                    return this.configuration.datasetConfiguration$.pipe(
+                        tap(datasetConfiguration => {
+                            this.createDataSetConfigurationForm(datasetConfiguration);
+                        }),
+                        map(() => value),
+                    );
+                }
+            }),
             switchMap(value => {
                 return this.configuration.attributeMatching$.pipe(
                     map(overview => {
@@ -467,16 +451,16 @@ export class DataConfigurationComponent implements OnInit {
     /**
      * Creates the form for the data set configuration.
      * Initializes the form based on the given parameters.
-     * @param createHoldOutSplit If a hold-out split should be created.
-     * @param holdOutSplitPercentage The percentage of rows to hold out.
+     *
+     * @param initialValues The initial DatasetConfiguration to initialize the form with.
      * @private
      */
-    private createDataSetConfigurationForm(createHoldOutSplit: boolean, holdOutSplitPercentage: number): void {
+    private createDataSetConfigurationForm(initialValues: DataSetConfiguration): void {
         this.dataSetConfigurationForm = this.formBuilder.group({
-            createHoldOutSplit: [{value: createHoldOutSplit, disabled: this.locked}],
+            createHoldOutSplit: [{value: initialValues.createHoldOutSplit, disabled: this.locked}],
             holdOutSplitPercentage: [{
-                value: holdOutSplitPercentage !== 0 ? holdOutSplitPercentage : 0.2,
-                disabled: !createHoldOutSplit || this.locked
+                value: initialValues.holdOutSplitPercentage,
+                disabled: !initialValues.createHoldOutSplit || this.locked
             }, {
                 validators: [Validators.required, Validators.min(0), Validators.max(1)],
             }],

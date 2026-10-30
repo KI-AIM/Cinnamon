@@ -511,8 +511,8 @@ class DataControllerTest extends ControllerTest {
 		       .andExpect(status().isBadRequest())
 		       .andExpect(errorMessage("Request validation failed"))
 		       .andExpect(errorCode(ApiException.assembleErrorCode("3", "2", "1")))
-		       .andExpect(validationError("configuration.configurations[0].name", "All column names must be unique!"))
-		       .andExpect(validationError("configuration.configurations[1].name", "All column names must be unique!"));
+		       .andExpect(validationError(2, "configuration.configurations[0].name", "All column names must be unique!"))
+		       .andExpect(validationError(2, "configuration.configurations[1].name", "All column names must be unique!"));
 	}
 
 	@Test
@@ -529,8 +529,8 @@ class DataControllerTest extends ControllerTest {
 		       .andExpect(status().isBadRequest())
 		       .andExpect(errorMessage("Request validation failed"))
 		       .andExpect(errorCode(ApiException.assembleErrorCode("3", "2", "1")))
-		       .andExpect(validationError("configuration.configurations[0].index", "All column indices must be unique!"))
-		       .andExpect(validationError("configuration.configurations[1].index", "All column indices must be unique!"));
+		       .andExpect(validationError(2, "configuration.configurations[0].index", "All column indices must be unique!"))
+		       .andExpect(validationError(2, "configuration.configurations[1].index", "All column indices must be unique!"));
 	}
 
 	@Test

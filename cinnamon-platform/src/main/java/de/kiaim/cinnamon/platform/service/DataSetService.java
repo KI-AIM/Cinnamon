@@ -278,8 +278,7 @@ public class DataSetService {
 	 * @throws InternalInvalidStateException             If the application is in an invalid state.
 	 * @throws InternalMissingHandlingException          If no handling exists for the selector of the process.
 	 */
-	public DataSetEntity getDataSetEntityOrThrow(final ProjectEntity project,
-	                                             final DataSetSource dataSetSource)
+	public DataSetEntity getDataSetEntityOrThrow(final ProjectEntity project, final DataSetSource dataSetSource)
 			throws BadDataSetIdException, BadStepNameException, InternalApplicationConfigurationException, BadStateException, InternalInvalidStateException, InternalMissingHandlingException {
 		DataSetEntity dataSet = null;
 

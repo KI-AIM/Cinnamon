@@ -83,6 +83,17 @@ export class DataConfigurationService {
         );
     }
 
+    /**
+     * Fetches the current dataset configuration from the backend.
+     */
+    public get datasetConfiguration$(): Observable<DataSetConfiguration> {
+        return this.configurationService.loadConfig("dataset").pipe(
+            map(value => {
+                return plainToInstance(DataSetConfiguration, value);
+            }),
+        );
+    }
+
     public registerConfig() {
         const configReg = new ConfigurationRegisterData();
         configReg.availableAfterStep = Steps.UPLOAD;
@@ -161,7 +172,7 @@ export class DataConfigurationService {
     }
 }
 
-export interface DataSetConfiguration {
+export class DataSetConfiguration {
     holdOutSplitPercentage: number;
     createHoldOutSplit: boolean;
 }

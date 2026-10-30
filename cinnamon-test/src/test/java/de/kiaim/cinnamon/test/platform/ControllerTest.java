@@ -56,6 +56,10 @@ public class ControllerTest extends DatabaseTest {
 	protected MockMvc mockMvc;
 
 	protected ResultMatcher validationError(final String key, final String... expectedErrors) {
+		return validationError(1, key, expectedErrors);
+	}
+
+	protected ResultMatcher validationError(final int totalErrors, final String key, final String... expectedErrors) {
 		return  mvcResult -> {
 			final String response = mvcResult.getResponse().getContentAsString();
 			final ErrorResponse errorResponse = objectMapper.readValue(response, ErrorResponse.class);
@@ -65,7 +69,7 @@ public class ControllerTest extends DatabaseTest {
 			final Map<String, Set<String>> errors = errorResponse.getErrorDetails().getValidationErrors();
 
 			assertNotNull(errors, "No validation errors present!");
-			assertEquals(1, errors.size(), "Number of errors not correct!");
+			assertEquals(totalErrors, errors.size(), "Number of errors not correct!");
 			assertTrue(errors.containsKey(key), "No error for '" + key + "' present!");
 			assertEquals(Set.of(expectedErrors), errors.get(key), "Unexpected message!");
 		};

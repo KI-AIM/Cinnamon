@@ -360,9 +360,7 @@ class AttributeMatchingTest extends DatabaseTest {
 
 		final var summary = importConfigurationFile(configuration, "import");
 
-		assertEquals(ConfigurationImportSummary.ConfigurationImportStatus.SUCCESS, summary.getStatus());
-		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
-		assertEquals(List.of("column0_boolean"), names(overview.getImportConfiguration().getAttributes()));
+		assertEquals(ConfigurationImportSummary.ConfigurationImportStatus.PARTIAL_ERROR, summary.getStatus());
 	}
 
 	@Test

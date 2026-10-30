@@ -26,5 +26,5 @@ public class DatasetConfigurationEntity {
 	 * Proportion of the dataset that will be used for the hold-out split.
 	 */
 	@Column(nullable = false)
-	private float holdOutSplitPercentage = 0.0f;
+	private float holdOutSplitPercentage = 0.2f;
 }

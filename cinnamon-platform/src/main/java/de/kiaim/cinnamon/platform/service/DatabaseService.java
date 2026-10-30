@@ -1391,8 +1391,7 @@ public class DatabaseService {
 	 * @throws InternalInvalidStateException             If the application is in an invalid state.
 	 * @throws InternalMissingHandlingException          If no handling exists for the selector of the process.
 	 */
-	public DataSetInfo getInfo(final ProjectEntity project,
-	                           final DataSetSource dataSetSource)
+	public DataSetInfo getInfo(final ProjectEntity project, final DataSetSource dataSetSource)
 			throws BadDataSetIdException, InternalDataSetPersistenceException, BadStepNameException, InternalApplicationConfigurationException, BadStateException, InternalInvalidStateException, InternalMissingHandlingException {
 		final DataSetEntity dataSetEntity = dataSetService.getDataSetEntityOrThrow(project, dataSetSource);
 		return getInfo(dataSetEntity);
@@ -1406,8 +1405,8 @@ public class DatabaseService {
 	 * @throws BadStateException                   If the given dataset is not the original one and the project does not have one.
 	 * @throws InternalDataSetPersistenceException If the internal queries failed.
 	 */
-	public DataSetInfo getInfo(
-			DataSetEntity dataSetEntity) throws BadStateException, InternalDataSetPersistenceException {
+	public DataSetInfo getInfo(final DataSetEntity dataSetEntity)
+			throws BadStateException, InternalDataSetPersistenceException {
 		final OriginalDataEntity originalData = dataSetEntity.getOriginalData();
 		final DataConfigurationInfo dataConfigurationInfo = getDataConfigurationInfo(
 				dataSetEntity.getProject().getOriginalData().getImportConfiguration().getDataConfiguration());

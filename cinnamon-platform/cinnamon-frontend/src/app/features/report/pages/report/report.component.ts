@@ -1,8 +1,6 @@
 import { Platform } from "@angular/cdk/platform";
-import { AsyncPipe, DecimalPipe, KeyValuePipe, LowerCasePipe, NgForOf, NgIf, NgOptimizedImage } from "@angular/common";
 import { HttpClient } from "@angular/common/http";
 import { Component, ElementRef, Input, OnInit, QueryList, ViewChildren, ChangeDetectionStrategy } from '@angular/core';
-import { MatButton } from "@angular/material/button";
 import { ProcessStatus } from "@core/enums/process-status";
 import { StateManagementService } from "@core/services/state-management.service";
 import {
@@ -36,7 +34,6 @@ import { ErrorHandlingService } from "@shared/services/error-handling.service";
 import { ProjectConfigurationService } from "@shared/services/project-configuration.service";
 import { ProjectService } from "@shared/services/project.service";
 import { Color, StatisticsService } from "@shared/services/statistics.service";
-import { SharedModule } from "@shared/shared.module";
 import { catchError, combineLatest, firstValueFrom, map, Observable, of, switchMap, take, tap } from "rxjs";
 import { AppConfig, AppConfigService } from "src/app/shared/services/app-config.service";
 import { environments } from "src/environments/environment";
@@ -48,20 +45,9 @@ import { environments } from "src/environments/environment";
  */
 @Component({
     selector: 'app-report',
-    imports: [
-        MatButton,
-        SharedModule,
-        AsyncPipe,
-        NgIf,
-        NgForOf,
-        DecimalPipe,
-        LowerCasePipe,
-        KeyValuePipe,
-        NgOptimizedImage,
-    ],
+    standalone: false,
     templateUrl: './report.component.html',
     changeDetection: ChangeDetectionStrategy.Eager,
-    styleUrl: './report.component.less'
 })
 export class ReportComponent implements OnInit {
 

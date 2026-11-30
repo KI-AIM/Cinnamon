@@ -1,8 +1,6 @@
-import { AsyncPipe } from "@angular/common";
 import { ChangeDetectionStrategy, Component, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute } from "@angular/router";
 import { StateManagementService } from "@core/services/state-management.service";
-import { ReportComponent } from "@features/report/pages/report/report.component";
 import { ReportRenderService } from "@features/report/services/report-render.service";
 import { ProjectService } from "@shared/services/project.service";
 import { StatusService } from "@shared/services/status.service";
@@ -18,10 +16,7 @@ import { catchError, map, Observable, of, switchMap, tap } from "rxjs";
  */
 @Component({
     selector: 'app-report-render',
-    imports: [
-        AsyncPipe,
-        ReportComponent,
-    ],
+    standalone: false,
     template: `
         @if (projectLoaded$ | async) {
             <app-report [renderMode]="true"></app-report>

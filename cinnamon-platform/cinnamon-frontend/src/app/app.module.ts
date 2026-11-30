@@ -4,6 +4,7 @@ import { MatTooltip } from "@angular/material/tooltip";
 import { BrowserModule } from '@angular/platform-browser';
 import { AdministrationModule } from "@features/administration/administration.module";
 import { ProjectModule } from "@features/project/project.module";
+import { ReportModule } from "@features/report/report.module";
 import { UserModule } from "@features/user/user.module";
 
 import { AppRoutingModule } from './app-routing.module';
@@ -58,6 +59,7 @@ import { UserCenterComponent } from '@core/components/user-center/user-center.co
         ProjectModule,
         EvaluationModule,
         ExecutionModule,
+        ReportModule,
         StartModule,
         SynthetizationModule,
         TechnicalEvaluationModule,

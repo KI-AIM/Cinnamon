@@ -18,6 +18,12 @@ export class ChartComponent implements OnInit, OnChanges {
     protected zoomInstance: EChartsType | null = null;
     protected zoom: EChartsCoreOption | null = null;
 
+    /**
+     * Resolves once the chart has finished its first render, including animations.
+     */
+    private readonly renderedPromise: Promise<void>;
+    private resolveRendered: () => void;
+
     constructor(
         protected statisticsService: StatisticsService,
     ) {
@@ -31,12 +37,6 @@ export class ChartComponent implements OnInit, OnChanges {
     ngOnChanges() {
         this.options = this.createChartOptions();
     }
-
-    /**
-     * Resolves once the chart has finished its first render, including animations.
-     */
-    private readonly renderedPromise: Promise<void>;
-    private resolveRendered: () => void;
 
     protected onChartInit(event: EChartsType) {
         this.chartInstances = event;
@@ -53,6 +53,7 @@ export class ChartComponent implements OnInit, OnChanges {
     }
 
     protected afterChartInit(): void {
+        // Overwritten by chart implementations
     }
 
     protected onZoomInit(event: EChartsType) {
@@ -61,6 +62,7 @@ export class ChartComponent implements OnInit, OnChanges {
     }
 
     protected afterZoomInit(): void {
+        // Overwritten by chart implementations
     }
 
     protected createChartOptions(): EChartsCoreOption {
@@ -74,22 +76,6 @@ export class ChartComponent implements OnInit, OnChanges {
                 backgroundColor: '#fff',
             })
             : null;
-    }
-
-    private downloadGraph() {
-        const imageUrl = this.chartInstances.getDataURL({
-            type: 'jpeg',
-            pixelRatio: 2,
-            backgroundColor: '#fff',
-        });
-        this.downloadImage(imageUrl);
-    }
-
-    private downloadImage(dataUrl: string): void {
-        const a = document.createElement('a');
-        a.href = dataUrl;
-        a.download = '-mean.jpeg';
-        a.click();
     }
 
     /**
@@ -151,7 +137,7 @@ export class ChartComponent implements OnInit, OnChanges {
      * @return The chart name.
      * @protected
      */
-    protected createChartName(chart: string, data: StatisticsData<any>, config: ColumnConfiguration | null, labels: StatisticsData<string>): string {
+    protected createChartName(chart: string, data: StatisticsData<unknown>, config: ColumnConfiguration | null, labels: StatisticsData<string>): string {
         let chartName = "";
 
         if (data.real) {

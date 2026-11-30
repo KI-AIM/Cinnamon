@@ -143,15 +143,15 @@ export class ReportComponent implements OnInit {
             pipeline: track("pipeline", this.stateManagementService.pipelineInformation$),
             reportData: track("module report content", this.getReportData()),
             riskAssessmentConfig: track("risk assessment configuration", this.riskAssessmentService.fetchConfiguration().pipe(
-                map(value => (value.config as any) as RiskAssessmentConfig),
+                map(value => (value.config as unknown) as RiskAssessmentConfig),
             )),
             risks: track("risks", this.statisticsService.fetchRisks('RISK_EVALUATION').pipe(
-                catchError(_ => {
+                catchError(() => {
                     return of(null);
                 }),
             )),
             risksOriginal: track("risks of the original dataset", this.statisticsService.fetchRisks('RISK_EVALUATION_O').pipe(
-                catchError(_ => {
+                catchError(() => {
                     return of(null);
                 }),
             )),
@@ -402,7 +402,7 @@ export class ReportComponent implements OnInit {
      */
     private writePrintDocument(target: Document, report: PrintableReport, styleString: string, appConfig: AppConfig,
                                chartImages: ChartImage[], splitElements: boolean = true): void {
-        target.write(`<html><head><title>Privacy-Report by Cinnamon ${appConfig.version}</title>`);
+        target.write(`<html lang="en"><head><title>Privacy-Report by Cinnamon ${appConfig.version}</title>`);
         target.write(report.head);
         target.write(`<style>${styleString}</style>`);
         target.write('</head><body >');

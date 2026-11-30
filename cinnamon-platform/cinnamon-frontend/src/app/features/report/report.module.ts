@@ -1,12 +1,26 @@
 import { NgModule } from '@angular/core';
-import { CommonModule } from '@angular/common';
-
+import { AsyncPipe, CommonModule, DecimalPipe, KeyValuePipe, LowerCasePipe, NgOptimizedImage } from '@angular/common';
+import { MatButton } from "@angular/material/button";
+import { ReportRenderComponent } from "@features/report/pages/report-render/report-render.component";
+import { ReportComponent } from "@features/report/pages/report/report.component";
+import { SharedModule } from "@shared/shared.module";
 
 
 @NgModule({
-  declarations: [],
-  imports: [
-    CommonModule
-  ]
+    declarations: [
+        ReportComponent,
+        ReportRenderComponent,
+    ],
+    imports: [
+        AsyncPipe,
+        CommonModule,
+        DecimalPipe,
+        KeyValuePipe,
+        LowerCasePipe,
+        MatButton,
+        NgOptimizedImage,
+        SharedModule,
+    ]
 })
-export class ReportModule { }
+export class ReportModule {
+}

@@ -57,7 +57,7 @@ public class BadStateException extends BadRequestException {
 
 	/**
 	 * Exception code for requesting the report while it cannot be generated,
-	 * e.g. because the technical evaluation is not finished or no renderer is configured.
+	 * e.g. because the dataset is not confirmed or no renderer is configured.
 	 */
 	public static final String REPORT_NOT_AVAILABLE = "12";
 

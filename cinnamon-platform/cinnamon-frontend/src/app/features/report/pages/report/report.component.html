@@ -2,31 +2,11 @@
     <app-info-card typeClass="card-warn">
         The report is currently in development and should not be used for assessing privacy risks of the dataset.
     </app-info-card>
-
-    <ng-container *ngIf="!platform.BLINK || platform.ANDROID">
-        <app-info-card typeClass="card-warn">
-
-            <ng-container *ngIf="platform.ANDROID; else noAndroidDisclaimer">
-                Background images are not compatible with Android and will not be visible in the exported PDF.
-            </ng-container>
-            <ng-template #noAndroidDisclaimer>
-                <ng-container *ngIf="!platform.FIREFOX">
-                    The report generator might not be fully compatible with your browser.
-                </ng-container>
-
-                <ng-container *ngIf="platform.FIREFOX">
-                    Custom headers and footers are not compatible with Firefox and will not be visible in the exported PDF.
-                </ng-container>
-            </ng-template>
-
-            Please use a Chromium based browser (e.g. Google Chrome, Microsoft Edge) on a PC to save the report as a PDF
-            file.
-
-        </app-info-card>
-    </ng-container>
 }
 
 <div class="vertical-boxes">
+    @let reportData = pageData$ | async;
+
     @if (!renderHeadless) {
         <div class="box">
             <div class="mb-3">
@@ -35,85 +15,47 @@
                     If the privacy or utility is not satisfactory, you can adjust the configurations and rerun the workflow.
                     Otherwise you can export the project results and the report.
                 </div>
-                <div>
+
+                <div class="mb-2">
                     <button mat-button mat-raised-button color="primary" (click)="projectExport.open()">Export Project</button>
                 </div>
-            </div>
 
-            <div>
-                In order to save the report as a PDF file, please follow these steps:
-                <div *ngIf="platform.ANDROID; else noAndroidInstructions">
-                    <ol class="mb-2">
-                        <li>
-                            Click on the <q>Save Report</q> button below. A new browser window with a print dialog should
-                            open.
-                        </li>
-                        <li>
-                            Click on the three dots in the top right corner and select <q>Save as PDF</q>.
-                        </li>
-                        <li>
-                            Enter a name, click on <q>Save</q> and close the browser window.
-                        </li>
-                    </ol>
-                </div>
-                <ng-template #noAndroidInstructions>
-                    <ng-container *ngIf="platform.BLINK">
-                        <ol class="mb-2">
-                            <li>
-                                Click on the <q>Save Report</q> button below. A new browser window with a print dialog
-                                should open.
-                            </li>
-                            <li>
-                                Select the Destination <q>Save as PDF</q>.
-                            </li>
-                            <li>
-                                Check the option <q>Background graphics</q>
-                            </li>
-                            <li>
-                                Click on <q>Save</q> and close the browser window.
-                            </li>
-                        </ol>
-                    </ng-container>
-                    <ng-container *ngIf="platform.FIREFOX">
-                        <ol class="mb-2">
-                            <li>
-                                Click on the <q>Save Report</q> button below. A new browser window with a print dialog
-                                should open.
-                            </li>
-                            <li>
-                                Select the Destination <q>Save to PDF</q>.
-                            </li>
-                            <li>
-                                Open <q>More settings</q> and check the option <q>Print backgrounds</q>.
-                            </li>
-                            <li>
-                                Optionally, you can also check <q>Print headers and footers</q> for Firefox's default
-                                headers and footers.
-                            </li>
-                            <li>
-                                Click on <q>Save</q> and close the browser window.
-                            </li>
-                        </ol>
-                    </ng-container>
-                    <ng-container *ngIf="!platform.BLINK && !platform.FIREFOX">
-                        <ol class="mb-2">
-                            <li>
-                                Click on the <q>Save Report</q> button below.
-                            </li>
-                        </ol>
-                    </ng-container>
+                @if (reportData && reportData.missingJobs.length > 0) {
+                    <div class="mb-2">
+                        The following steps were not run or did not finish, so their sections are left out of the
+                        report:
+                    </div>
 
-                </ng-template>
-            </div>
+                    <table mat-table [dataSource]="reportData.missingJobs" class="mat-elevation-z8 mb-3">
+                        <ng-container matColumnDef="label">
+                            <th mat-header-cell *matHeaderCellDef>Process</th>
+                            <td mat-cell *matCellDef="let missingJob">{{ missingJob.label }}</td>
+                        </ng-container>
 
-            <div>
-                <button mat-button mat-raised-button color="primary" (click)="printReport()">Save Report</button>
+                        <ng-container matColumnDef="step">
+                            <th mat-header-cell *matHeaderCellDef>Step</th>
+                            <td mat-cell *matCellDef="let missingJob">{{ missingJob.step }}</td>
+                        </ng-container>
+
+                        <ng-container matColumnDef="status">
+                            <th mat-header-cell *matHeaderCellDef>Status</th>
+                            <td mat-cell *matCellDef="let missingJob">
+                                <span class="status" [ngClass]="missingJob.status">
+                                    <span>{{ missingJob.status.replace("_", " ") }}</span>
+                                </span>
+                            </td>
+                        </ng-container>
+
+                        <tr mat-header-row *matHeaderRowDef="missingJobColumns"></tr>
+                        <tr mat-row *matRowDef="let row; columns: missingJobColumns;"></tr>
+                    </table>
+                }
             </div>
 
         </div>
     }
 
-    <ng-container *ngIf="pageData$ | async as reportData">
+    <ng-container *ngIf="reportData">
 
         <div class="box" id="report" style="width: fit-content; margin: 0 auto; padding: 0.33in 0.5in 0.34in 0.5in;">
 
@@ -210,33 +152,34 @@
 
                         <div class="report-subsection report-split-1-1">
                             <div>
-                                <div
-                                    *ngIf="reportData.datasetInfoAnonymized != null && reportData.pipeline.stages[0].processes[1].externalProcessStatus === ProcessStatus.FINISHED"
-                                    class="report-text-block">
+                                <div *ngIf="reportData.anonymized && reportData.synthesized" class="report-text-block">
                                     The Cinnamon Platform applies a two-step data protection by first, anonymizing the
                                     dataset and then synthesizing the anonymized data.
-                                    <br>
-                                    Overall, <strong>{{ reportData.datasetInfoAnonymized.numberRetainedRows }} of the
-                                    data records</strong> could be retained during the anonymization.
-                                    Then <strong>{{ reportData.datasetInfoProtected.numberRows }} records were
-                                    synthesized.</strong>
+                                    <ng-container *ngIf="reportData.datasetInfoAnonymized && reportData.datasetInfoProtected">
+                                        <br>
+                                        Overall, <strong>{{ reportData.datasetInfoAnonymized.numberRetainedRows }} of the
+                                        data records</strong> could be retained during the anonymization.
+                                        Then <strong>{{ reportData.datasetInfoProtected.numberRows }} records were
+                                        synthesized.</strong>
+                                    </ng-container>
                                 </div>
-                                <div
-                                    *ngIf="reportData.datasetInfoAnonymized != null && reportData.pipeline.stages[0].processes[1].externalProcessStatus !== ProcessStatus.FINISHED">
+                                <div *ngIf="reportData.anonymized && !reportData.synthesized" class="report-text-block">
                                     The Cinnamon Platform applies a one-step data protection by anonymizing the dataset.
-                                    <br>
-                                    Overall, <strong>{{ reportData.datasetInfoAnonymized.numberRetainedRows }} of the
-                                    data records</strong> could be retained during the anonymization.
+                                    <ng-container *ngIf="reportData.datasetInfoAnonymized">
+                                        <br>
+                                        Overall, <strong>{{ reportData.datasetInfoAnonymized.numberRetainedRows }} of the
+                                        data records</strong> could be retained during the anonymization.
+                                    </ng-container>
                                 </div>
-                                <div
-                                    *ngIf="reportData.datasetInfoAnonymized == null && reportData.pipeline.stages[0].processes[1].externalProcessStatus === ProcessStatus.FINISHED">
+                                <div *ngIf="!reportData.anonymized && reportData.synthesized" class="report-text-block">
                                     The Cinnamon Platform applies a one-step data protection by synthesizing the data.
-                                    <br>
-                                    Overall, <strong>{{ reportData.datasetInfoProtected.numberRows }} records were
-                                    synthesized.</strong>
+                                    <ng-container *ngIf="reportData.datasetInfoProtected">
+                                        <br>
+                                        Overall, <strong>{{ reportData.datasetInfoProtected.numberRows }} records were
+                                        synthesized.</strong>
+                                    </ng-container>
                                 </div>
-                                <div
-                                    *ngIf="reportData.datasetInfoAnonymized == null && reportData.pipeline.stages[0].processes[1].externalProcessStatus !== ProcessStatus.FINISHED">
+                                <div *ngIf="!reportData.anonymized && !reportData.synthesized" class="report-text-block">
                                     The Cinnamon Platform applies no data protection.
                                 </div>
                             </div>
@@ -253,27 +196,27 @@
                                     <tr>
                                         <td>No. of records (rows)</td>
                                         <td>{{ reportData.datasetInfoOriginal.numberRows }}</td>
-                                        <td>{{ reportData.datasetInfoProtected.numberRows }}</td>
+                                        <td>{{ reportData.datasetInfoProtected?.numberRows ?? '-' }}</td>
                                     </tr>
                                     <tr>
                                         <td>No. of attributes (columns)</td>
                                         <td>{{ reportData.datasetInfoOriginal.dataConfigurationInfo.numberColumns }}</td>
-                                        <td>{{ reportData.datasetInfoProtected.dataConfigurationInfo.numberColumns }}</td>
+                                        <td>{{ reportData.datasetInfoProtected?.dataConfigurationInfo?.numberColumns ?? '-' }}</td>
                                     </tr>
                                     <tr>
                                         <td>No. of numeric attributes</td>
                                         <td>{{ reportData.datasetInfoOriginal.dataConfigurationInfo.numberNumericColumns }}</td>
-                                        <td>{{ reportData.datasetInfoProtected.dataConfigurationInfo.numberNumericColumns }}</td>
+                                        <td>{{ reportData.datasetInfoProtected?.dataConfigurationInfo?.numberNumericColumns ?? '-' }}</td>
                                     </tr>
                                     <tr>
                                         <td>No. of nominal attributes</td>
                                         <td>{{ reportData.datasetInfoOriginal.dataConfigurationInfo.numberCategoricalColumns }}</td>
-                                        <td>{{ reportData.datasetInfoProtected.dataConfigurationInfo.numberCategoricalColumns }}</td>
+                                        <td>{{ reportData.datasetInfoProtected?.dataConfigurationInfo?.numberCategoricalColumns ?? '-' }}</td>
                                     </tr>
                                     <tr>
                                         <td>No. of date attributes</td>
                                         <td>{{ reportData.datasetInfoOriginal.dataConfigurationInfo.numberDateColumns }}</td>
-                                        <td>{{ reportData.datasetInfoProtected.dataConfigurationInfo.numberDateColumns }}</td>
+                                        <td>{{ reportData.datasetInfoProtected?.dataConfigurationInfo?.numberDateColumns ?? '-' }}</td>
                                     </tr>
                                     </tbody>
                                 </table>
@@ -312,12 +255,13 @@
 
                         <div class="report-header2">Data Protection Results</div>
 
-                        <div style="text-align: center;">
+                        <div *ngIf="reportData.statistics !== null || (reportData.risks !== null && reportData.risksOriginal !== null); else noScores"
+                             style="text-align: center;">
 
                             <svg
-                                *ngIf="{utilityScoreO: getUtilityScoreOriginal(reportData.statistics.statistics), utilityScoreP: getUtilityScoreProtected(reportData.statistics.statistics)} as graphData"
+                                *ngIf="{statistics: reportData.statistics, privacy: reportData.risks !== null && reportData.risksOriginal !== null} as graphData"
                                 [attr.width]="CHART_BAR + (2 * CHART_MARGIN)" xmlns="http://www.w3.org/2000/svg"
-                                [attr.height]="(reportData.risks != null && reportData.risksOriginal != null) ? 255 : 130">
+                                [attr.height]="(graphData.statistics !== null && graphData.privacy) ? 255 : 130">
                                 <!-- Gradient definition -->
                                 <defs>
                                     <linearGradient id="colorGradient" x1="100%" y1="0%" x2="0%" y2="0%">
@@ -332,31 +276,35 @@
                                 </defs>
 
                                 <!-- Utility Score -->
-                                <rect [attr.x]="CHART_MARGIN" y="65" [attr.width]="CHART_BAR" height="30" fill="url(#colorGradient)"/>
-                                <text x="10" y="25" font-size="18" font-family="Arial" font-weight="bold">
-                                    Utility Score:
-                                </text>
-                                <text x="0" y="85" font-size="14" font-family="Arial">0.0</text>
-                                <text [attr.x]="CHART_MARGIN + CHART_BAR + 5" y="85" font-size="14" font-family="Arial">
-                                    1.0
-                                </text>
+                                <ng-container
+                                    *ngIf="graphData.statistics !== null && {utilityScoreO: getUtilityScoreOriginal(graphData.statistics.statistics), utilityScoreP: getUtilityScoreProtected(graphData.statistics.statistics)} as utility">
+                                    <rect [attr.x]="CHART_MARGIN" y="65" [attr.width]="CHART_BAR" height="30" fill="url(#colorGradient)"/>
+                                    <text x="10" y="25" font-size="18" font-family="Arial" font-weight="bold">
+                                        Utility Score:
+                                    </text>
+                                    <text x="0" y="85" font-size="14" font-family="Arial">0.0</text>
+                                    <text [attr.x]="CHART_MARGIN + CHART_BAR + 5" y="85" font-size="14" font-family="Arial">
+                                        1.0
+                                    </text>
 
-                                <polygon fill="gray"
-                                         [attr.points]="`${calculatePos(graphData.utilityScoreO) - 5},55 ${calculatePos(graphData.utilityScoreO) + 5},55 ${calculatePos(graphData.utilityScoreO)},65`"/>
-                                <text [attr.x]="offsetText(graphData.utilityScoreO)" y="47" font-size="14"
-                                      font-family="Arial">
-                                    Original Dataset ({{ graphData.utilityScoreO | number: '1.0-1' }})
-                                </text>
+                                    <polygon fill="gray"
+                                             [attr.points]="`${calculatePos(utility.utilityScoreO) - 5},55 ${calculatePos(utility.utilityScoreO) + 5},55 ${calculatePos(utility.utilityScoreO)},65`"/>
+                                    <text [attr.x]="offsetText(utility.utilityScoreO)" y="47" font-size="14"
+                                          font-family="Arial">
+                                        Original Dataset ({{ utility.utilityScoreO | number: '1.0-1' }})
+                                    </text>
 
-                                <polygon fill="black"
-                                         [attr.points]="`${calculatePos(graphData.utilityScoreP) - 5},105 ${calculatePos(graphData.utilityScoreP) + 5},105 ${calculatePos(graphData.utilityScoreP)},95`"/>
-                                <text [attr.x]="offsetText(graphData.utilityScoreP)" y="120" font-size="14"
-                                      font-family="Arial">
-                                    Protected Dataset ({{ graphData.utilityScoreP | number: '1.0-1' }})
-                                </text>
+                                    <polygon fill="black"
+                                             [attr.points]="`${calculatePos(utility.utilityScoreP) - 5},105 ${calculatePos(utility.utilityScoreP) + 5},105 ${calculatePos(utility.utilityScoreP)},95`"/>
+                                    <text [attr.x]="offsetText(utility.utilityScoreP)" y="120" font-size="14"
+                                          font-family="Arial">
+                                        Protected Dataset ({{ utility.utilityScoreP | number: '1.0-1' }})
+                                    </text>
+                                </ng-container>
 
-                                <!-- Privacy Risk Score -->
-                                <ng-container *ngIf="reportData.risks != null && reportData.risksOriginal != null">
+                                <!-- Privacy Risk Score, moved up if the utility score is not shown -->
+                                <g *ngIf="graphData.privacy && reportData.risks !== null && reportData.risksOriginal !== null"
+                                   [attr.transform]="graphData.statistics !== null ? null : 'translate(0, -125)'">
 
                                     <rect [attr.x]="CHART_MARGIN" y="190" width="740" height="30"
                                           fill="url(#colorGradient)"/>
@@ -385,9 +333,15 @@
                                         Protected Dataset ({{ 1 - reportData.risks.total_risk_score | formatNumber }})
                                     </text>
 
-                                </ng-container>
+                                </g>
                             </svg>
                         </div>
+                        <ng-template #noScores>
+                            <div class="report-text-block">
+                                No utility or privacy score is available, as neither the technical evaluation nor the
+                                risk evaluation was performed.
+                            </div>
+                        </ng-template>
                     </div>
 
                     <div class="report-section">
@@ -401,103 +355,109 @@
                             quality, while scores near 0.0 signify low quality.
                         </div>
 
-                        <div class="report-subsection report-keep-together report-split-1-2">
-                            <div>
-                                <div class="report-text-block">
-                                    The protected dataset showed over all a
-                                    <strong>{{ reportData.statistics.statistics.Overview.aggregated_metrics.overall_correlation.values.quality | lowercase }}
-                                        quality</strong>, with a <strong>Resemblance Score
-                                    of {{ reportData.statistics.statistics.Overview.aggregated_metrics.overall_resemblance.values.synthetic | number: '1.0-2' }}</strong>,
-                                    and a <strong>Machine Learning Utility Score
-                                    of {{ reportData.statistics.statistics.Overview.aggregated_metrics.overall_utility.values.synthetic | number: '1.0-2' }}</strong>.
-                                </div>
-                                <div class="report-text-block">
-                                    The statistical similarities showed a <strong>difference of
-                                    {{ reportData.numericalAttributes.prop_diff_mean_all | number: '1.0-2' }}%</strong>
-                                    overall for the {{ reportData.numericalAttributes.number_all }} numerical
-                                    attributes.
-                                </div>
-                            </div>
-                            <div>
-                                <div class="report-figure-title">Correlation Patterns</div>
-                                <div class="report-split-1-1">
-                                    <div>
-                                        <div class="report-subfigure-title">Correlations: Original</div>
-                                        <app-chart-correlation #chart
-                                                               [colorScheme]="reportData.mc.metricConfiguration.colorScheme"
-                                                               [data]="reportData.statistics.statistics.Overview.aggregated_metrics.overall_correlation.values"
-                                                               originalSeriesLabel="Original"
-                                                               overallCorrelationTarget="real" [showMargins]="false"
-                                                               [showToolbox]="false" [showVisualMap]="false"
-                                                               [simple]="true" syntheticSeriesLabel="Protected">
-                                        </app-chart-correlation>
+                        @if (reportData.statistics !== null && reportData.numericalAttributes !== null) {
+                            <div class="report-subsection report-keep-together report-split-1-2">
+                                <div>
+                                    <div class="report-text-block">
+                                        The protected dataset showed over all a
+                                        <strong>{{ reportData.statistics.statistics.Overview.aggregated_metrics.overall_correlation.values.quality | lowercase }}
+                                            quality</strong>, with a <strong>Resemblance Score
+                                        of {{ reportData.statistics.statistics.Overview.aggregated_metrics.overall_resemblance.values.synthetic | number: '1.0-2' }}</strong>,
+                                        and a <strong>Machine Learning Utility Score
+                                        of {{ reportData.statistics.statistics.Overview.aggregated_metrics.overall_utility.values.synthetic | number: '1.0-2' }}</strong>.
                                     </div>
-                                    <div>
-                                        <div class="report-subfigure-title">Correlations: Protected</div>
-                                        <app-chart-correlation #chart
-                                                               [colorScheme]="reportData.mc.metricConfiguration.colorScheme"
-                                                               [data]="reportData.statistics.statistics.Overview.aggregated_metrics.overall_correlation.values"
-                                                               originalSeriesLabel="Original"
-                                                               overallCorrelationTarget="synthetic"
-                                                               [showMargins]="false" [showToolbox]="false"
-                                                               [showVisualMap]="false" [simple]="true"
-                                                               syntheticSeriesLabel="Protected">
-                                        </app-chart-correlation>
+                                    <div class="report-text-block">
+                                        The statistical similarities showed a <strong>difference of
+                                        {{ reportData.numericalAttributes.prop_diff_mean_all | number: '1.0-2' }}%</strong>
+                                        overall for the {{ reportData.numericalAttributes.number_all }} numerical
+                                        attributes.
                                     </div>
                                 </div>
+                                <div>
+                                    <div class="report-figure-title">Correlation Patterns</div>
+                                    <div class="report-split-1-1">
+                                        <div>
+                                            <div class="report-subfigure-title">Correlations: Original</div>
+                                            <app-chart-correlation #chart
+                                                                   [colorScheme]="reportData.mc.metricConfiguration.colorScheme"
+                                                                   [data]="reportData.statistics.statistics.Overview.aggregated_metrics.overall_correlation.values"
+                                                                   originalSeriesLabel="Original"
+                                                                   overallCorrelationTarget="real" [showMargins]="false"
+                                                                   [showToolbox]="false" [showVisualMap]="false"
+                                                                   [simple]="true" syntheticSeriesLabel="Protected">
+                                            </app-chart-correlation>
+                                        </div>
+                                        <div>
+                                            <div class="report-subfigure-title">Correlations: Protected</div>
+                                            <app-chart-correlation #chart
+                                                                   [colorScheme]="reportData.mc.metricConfiguration.colorScheme"
+                                                                   [data]="reportData.statistics.statistics.Overview.aggregated_metrics.overall_correlation.values"
+                                                                   originalSeriesLabel="Original"
+                                                                   overallCorrelationTarget="synthetic"
+                                                                   [showMargins]="false" [showToolbox]="false"
+                                                                   [showVisualMap]="false" [simple]="true"
+                                                                   syntheticSeriesLabel="Protected">
+                                            </app-chart-correlation>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
-                        </div>
 
-                        <div>
-                            <div class="report-figure-title">Statistical Similarities</div>
                             <div>
-                                <table class="report-table">
-                                    <caption>
-                                        Statistical properties of mean (standard deviation), absolute difference and
-                                        proportional difference of the
-                                        first {{ reportData.numericalAttributes.first_attributes.length | numberToText }}
-                                        numerical attributes in the dataset.
-                                    </caption>
-                                    <thead>
-                                    <tr>
-                                        <th></th>
-                                        <th>Original</th>
-                                        <th>Protected</th>
-                                        <th>Abs. Diff.</th>
-                                        <th>Prop. Diff.</th>
-                                    </tr>
-                                    </thead>
-                                    <tbody>
-                                    <tr *ngFor="let numericAttr of reportData.numericalAttributes.first_attributes">
-                                        <td class="report-word-break">{{ numericAttr.name }}</td>
-                                        <td>{{ numericAttr.original_mean | number: '1.0-2' }}
-                                            ({{ numericAttr.original_std | number: '1.0-2' }})
-                                        </td>
-                                        <td>{{ numericAttr.protected_mean | number: '1.0-2' }}
-                                            ({{ numericAttr.protected_std | number: '1.0-2' }})
-                                        </td>
-                                        <td>{{ numericAttr.abs_diff | number: '1.0-2' }}</td>
-                                        <td>{{ numericAttr.prop_diff | number: '1.0-2' }}%</td>
-                                    </tr>
-                                    <tr *ngIf="reportData.numericalAttributes.first_attributes.length < reportData.numericalAttributes.number_all">
-                                        <td>&middot;&middot;&middot;</td>
-                                        <td>&middot;&middot;&middot;</td>
-                                        <td>&middot;&middot;&middot;</td>
-                                        <td>&middot;&middot;&middot;</td>
-                                        <td>&middot;&middot;&middot;</td>
-                                    </tr>
-                                    <tr style="font-weight: bold">
-                                        <td>Total</td>
-                                        <td>-</td>
-                                        <td>-</td>
-                                        <td>-</td>
-                                        <td>{{ reportData.numericalAttributes.prop_diff_mean_all | number: '1.0-2' }}%
-                                        </td>
-                                    </tr>
-                                    </tbody>
-                                </table>
+                                <div class="report-figure-title">Statistical Similarities</div>
+                                <div>
+                                    <table class="report-table">
+                                        <caption>
+                                            Statistical properties of mean (standard deviation), absolute difference and
+                                            proportional difference of the
+                                            first {{ reportData.numericalAttributes.first_attributes.length | numberToText }}
+                                            numerical attributes in the dataset.
+                                        </caption>
+                                        <thead>
+                                        <tr>
+                                            <th></th>
+                                            <th>Original</th>
+                                            <th>Protected</th>
+                                            <th>Abs. Diff.</th>
+                                            <th>Prop. Diff.</th>
+                                        </tr>
+                                        </thead>
+                                        <tbody>
+                                        <tr *ngFor="let numericAttr of reportData.numericalAttributes.first_attributes">
+                                            <td class="report-word-break">{{ numericAttr.name }}</td>
+                                            <td>{{ numericAttr.original_mean | number: '1.0-2' }}
+                                                ({{ numericAttr.original_std | number: '1.0-2' }})
+                                            </td>
+                                            <td>{{ numericAttr.protected_mean | number: '1.0-2' }}
+                                                ({{ numericAttr.protected_std | number: '1.0-2' }})
+                                            </td>
+                                            <td>{{ numericAttr.abs_diff | number: '1.0-2' }}</td>
+                                            <td>{{ numericAttr.prop_diff | number: '1.0-2' }}%</td>
+                                        </tr>
+                                        <tr *ngIf="reportData.numericalAttributes.first_attributes.length < reportData.numericalAttributes.number_all">
+                                            <td>&middot;&middot;&middot;</td>
+                                            <td>&middot;&middot;&middot;</td>
+                                            <td>&middot;&middot;&middot;</td>
+                                            <td>&middot;&middot;&middot;</td>
+                                            <td>&middot;&middot;&middot;</td>
+                                        </tr>
+                                        <tr style="font-weight: bold">
+                                            <td>Total</td>
+                                            <td>-</td>
+                                            <td>-</td>
+                                            <td>-</td>
+                                            <td>{{ reportData.numericalAttributes.prop_diff_mean_all | number: '1.0-2' }}%
+                                            </td>
+                                        </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
                             </div>
-                        </div>
+                        } @else {
+                            <div class="report-text-block">
+                                No technical evaluation was performed.
+                            </div>
+                        }
                     </div>
 
                     <div class="report-section">
@@ -598,7 +558,7 @@
                         Anonymization
                     </div>
 
-                    <div *ngIf="reportData.pipeline.stages[0].processes[0].externalProcessStatus === ProcessStatus.FINISHED; else noAnonymizationDetails">
+                    <div *ngIf="reportData.anonymizationConfig as anonymizationConfig; else noAnonymizationDetails">
 
                         <p>
                             The anonymization was performed using the following configuration:
@@ -614,19 +574,19 @@
                             <tbody>
                             <tr>
                                 <td>Algorithm</td>
-                                <td>{{ reportData.anonymizationConfig.selectedAlgorithm?.display_name }}</td>
+                                <td>{{ anonymizationConfig.selectedAlgorithm?.display_name }}</td>
                             </tr>
                             <ng-container
-                                *ngFor="let group of reportData.anonymizationConfig.algorithmDefinition!.configurations | keyvalue">
+                                *ngFor="let group of anonymizationConfig.algorithmDefinition?.configurations | keyvalue">
                                 <tr *ngFor="let param of group.value.parameters">
                                     <td> {{ param.label }}</td>
-                                    <td *ngIf="reportData.anonymizationConfig.config[group.key] | isObject as abc">
+                                    <td *ngIf="anonymizationConfig.config[group.key] | isObject as abc">
                                         {{ abc[param.name] }}
                                     </td>
                                 </tr>
                             </ng-container>
 
-                            <tr *ngFor="let param of reportData.anonymizationConfig.algorithmDefinition?.parameters">
+                            <tr *ngFor="let param of anonymizationConfig.algorithmDefinition?.parameters">
                                 <td> {{ param.label }}</td>
                                 <td></td>
                             </tr>
@@ -646,7 +606,7 @@
                             </tr>
                             </thead>
                             <tbody>
-                            <tr *ngFor="let attr of reportData.anonymizationConfig.config.attributeConfiguration">
+                            <tr *ngFor="let attr of anonymizationConfig.config.attributeConfiguration">
                                 <td class="report-word-break"> {{ attr.name }}</td>
                                 <td> {{ AttributeProtectionMetadata[attr.attributeProtection!].displayName }}</td>
                                 <td> {{ attr.intervalSize }}</td>
@@ -656,7 +616,9 @@
 
                     </div>
                     <ng-template #noAnonymizationDetails>
-                        No anonymization was performed.
+                        <div class="report-text-block">
+                            No anonymization was performed.
+                        </div>
                     </ng-template>
                 </div>
 
@@ -665,12 +627,11 @@
                         Synthetization
                     </div>
 
-                    <p>
-                        The synthetization was performed using the following configuration:
-                    </p>
+                    <div *ngIf="reportData.synthetizationConfig as synthetizationConfig; else noSynthetizationDetails">
 
-                    <div
-                        *ngIf="reportData.pipeline.stages[0].processes[1].externalProcessStatus === ProcessStatus.FINISHED; else noAnonymizationDetails">
+                        <p>
+                            The synthetization was performed using the following configuration:
+                        </p>
 
                         <table class="report-table">
                             <thead>
@@ -682,13 +643,13 @@
                             <tbody>
                             <tr>
                                 <td>Algorithm</td>
-                                <td>{{ reportData.synthetizationConfig.selectedAlgorithm?.display_name }}</td>
+                                <td>{{ synthetizationConfig.selectedAlgorithm?.display_name }}</td>
                             </tr>
                             <ng-container
-                                *ngFor="let group of reportData.synthetizationConfig.algorithmDefinition!.configurations | keyvalue">
+                                *ngFor="let group of synthetizationConfig.algorithmDefinition?.configurations | keyvalue">
                                 <tr *ngFor="let param of group.value.parameters">
                                     <td> {{ param.label }}</td>
-                                    <td *ngIf="reportData.synthetizationConfig.config[group.key] | isObject as nestedGroup">
+                                    <td *ngIf="synthetizationConfig.config[group.key] | isObject as nestedGroup">
                                         {{ nestedGroup[param.name] }}
                                     </td>
                                 </tr>
@@ -697,8 +658,10 @@
                         </table>
 
                     </div>
-                    <ng-template #noAnonymizationDetails>
-                        No synthesis was performed.
+                    <ng-template #noSynthetizationDetails>
+                        <div class="report-text-block">
+                            No synthetization was performed.
+                        </div>
                     </ng-template>
                 </div>
 
@@ -707,7 +670,13 @@
                         Resemblance
                     </div>
 
-                    <div *ngFor="let attributeStatistics of reportData.statistics.statistics!.resemblance.attributes">
+                    @if (reportData.statistics === null) {
+                        <div class="report-text-block">
+                            No technical evaluation was performed.
+                        </div>
+                    }
+
+                    <div *ngFor="let attributeStatistics of reportData.statistics?.statistics?.resemblance?.attributes">
                         <div class="report-header2 report-word-break">
                             Attribute: {{ attributeStatistics.attribute_information.name }}
                         </div>
@@ -778,9 +747,15 @@
                         Machine Learning Utility
                     </div>
 
-                    <app-data-inspection-utility [metrics]="reportData.statistics.statistics.utility.methods"
-                                                 [showInfo]="false">
-                    </app-data-inspection-utility>
+                    @if (reportData.statistics !== null) {
+                        <app-data-inspection-utility [metrics]="reportData.statistics.statistics.utility.methods"
+                                                     [showInfo]="false">
+                        </app-data-inspection-utility>
+                    } @else {
+                        <div class="report-text-block">
+                            No technical evaluation was performed.
+                        </div>
+                    }
                 </div>
 
                 <div class="report-chapter">
@@ -788,7 +763,7 @@
                         Risk Evaluation
                     </div>
 
-                    <app-data-inspection-risks *ngIf="reportData.risks != null; else noRiskAssessmentDetails"
+                    <app-data-inspection-risks *ngIf="reportData.risks !== null; else noRiskAssessmentDetails"
                                                [risks]="reportData.risks" [showInfo]="false">
                     </app-data-inspection-risks>
                     <ng-template #noRiskAssessmentDetails>

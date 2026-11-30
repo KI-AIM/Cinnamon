@@ -26,11 +26,6 @@ import { catchError, map, Observable, of, switchMap, tap } from "rxjs";
 })
 export class ReportRenderComponent implements OnInit, OnDestroy {
 
-    /**
-     * Used if the platform does not pass a timeout.
-     */
-    private static readonly DEFAULT_TIMEOUT_MS = 60_000;
-
     protected projectLoaded$: Observable<boolean>;
 
     constructor(
@@ -44,8 +39,12 @@ export class ReportRenderComponent implements OnInit, OnDestroy {
 
     public ngOnInit(): void {
         const projectId = this.route.snapshot.params['projectId'];
+        // Always passed by the platform, see ReportPdfService
         const timeout = Number(this.route.snapshot.queryParams['timeout']);
-        this.reportRenderService.start(projectId, timeout > 0 ? timeout : ReportRenderComponent.DEFAULT_TIMEOUT_MS);
+        if (!this.reportRenderService.start(projectId, timeout)) {
+            this.projectLoaded$ = of(false);
+            return;
+        }
 
         // Same initialization as the ProjectShellComponent, but without routing to the current step
         this.projectLoaded$ = this.reportRenderService.track("project", this.projectService.openProjectId(projectId)).pipe(

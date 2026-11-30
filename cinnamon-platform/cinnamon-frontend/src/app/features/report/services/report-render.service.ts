@@ -80,8 +80,10 @@ export class ReportRenderService implements OnDestroy {
      *
      * @param projectId The project the report is rendered for.
      * @param timeoutMs Time after which the rendering fails if the report is not ready.
+     * Fails the rendering immediately if it is not a positive number.
+     * @return If the rendering was started, false if it failed immediately.
      */
-    public start(projectId: string, timeoutMs: number): void {
+    public start(projectId: string, timeoutMs: number): boolean {
         this.active = true;
         this.projectId = projectId;
 
@@ -100,10 +102,16 @@ export class ReportRenderService implements OnDestroy {
             filter(notification => notification != null && notification.type === 'failure'),
         ).subscribe(notification => this.recordProblem(`Notification: ${notification!.message}`));
 
+        if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+            void this.fail(`Invalid render timeout '${timeoutMs}', the platform must pass a positive timeout in milliseconds.`);
+            return false;
+        }
+
         this.watchdog = setTimeout(
             () => this.fail(`The report was not ready after ${Math.round(timeoutMs / 1000)}s.`),
             timeoutMs,
         );
+        return true;
     }
 
     /**

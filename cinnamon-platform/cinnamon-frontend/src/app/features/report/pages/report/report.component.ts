@@ -76,7 +76,7 @@ export class ReportComponent implements OnInit {
      * Hides all controls and replaces the page with the printable report once everything is loaded.
      * Signals completion via `window.cinnamonReportStatus`.
      */
-    @Input() public renderMode: boolean = false;
+    @Input() public renderHeadless: boolean = false;
     private renderStarted = false;
 
     /**
@@ -183,14 +183,14 @@ export class ReportComponent implements OnInit {
             }),
             tap(() => {
                 // pageData$ can emit multiple times, e.g. if the pipeline status updates
-                if (this.renderMode && !this.renderStarted) {
+                if (this.renderHeadless && !this.renderStarted) {
                     this.renderStarted = true;
                     // Wait for the view to be rendered with the data
                     setTimeout(() => this.renderForHeadlessBrowser());
                 }
             }),
             catchError(error => {
-                if (this.renderMode) {
+                if (this.renderHeadless) {
                     this.reportRenderService.fail("Failed to load the report data.", error);
                 } else {
                     this.errorHanldingService.addError(error, "Failed to load report data");

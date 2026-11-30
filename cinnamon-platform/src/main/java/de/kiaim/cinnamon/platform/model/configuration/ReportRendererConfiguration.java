@@ -48,6 +48,11 @@ public class ReportRendererConfiguration {
 	private Duration pageTimeoutMargin = Duration.ofSeconds(30);
 
 	/**
+	 * Maximum time the health check waits for Gotenberg's health endpoint.
+	 */
+	private Duration healthTimeout = Duration.ofSeconds(10);
+
+	/**
 	 * Maximum size of the generated PDF in bytes.
 	 */
 	private int maxPdfSize = 50 * 1024 * 1024;

@@ -19,7 +19,7 @@ import { catchError, map, Observable, of, switchMap, tap } from "rxjs";
     standalone: false,
     template: `
         @if (projectLoaded$ | async) {
-            <app-report [renderMode]="true"></app-report>
+            <app-report [renderHeadless]="true"></app-report>
         }
     `,
     changeDetection: ChangeDetectionStrategy.Eager,

@@ -1,4 +1,4 @@
-@if (!renderMode) {
+@if (!renderHeadless) {
     <app-info-card typeClass="card-warn">
         The report is currently in development and should not be used for assessing privacy risks of the dataset.
     </app-info-card>
@@ -27,7 +27,7 @@
 }
 
 <div class="vertical-boxes">
-    @if (!renderMode) {
+    @if (!renderHeadless) {
         <div class="box">
             <div class="mb-3">
                 <div class="mb-2">

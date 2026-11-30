@@ -1,6 +1,7 @@
 package de.kiaim.cinnamon.platform.service;
 
 import de.kiaim.cinnamon.model.dto.ModuleReportContent;
+import de.kiaim.cinnamon.model.enumeration.ProcessStatus;
 import de.kiaim.cinnamon.platform.exception.InternalIOException;
 import de.kiaim.cinnamon.platform.exception.InternalMissingHandlingException;
 import de.kiaim.cinnamon.platform.exception.InternalRequestException;
@@ -10,6 +11,7 @@ import de.kiaim.cinnamon.platform.model.entity.ExecutionStepEntity;
 import de.kiaim.cinnamon.platform.model.entity.ExternalProcessEntity;
 import de.kiaim.cinnamon.platform.model.entity.ProjectEntity;
 import de.kiaim.cinnamon.platform.model.enumeration.StepInputEncoding;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.MultipartBodyBuilder;
 import org.jspecify.annotations.Nullable;
@@ -27,6 +29,7 @@ import java.util.Map;
  *
  * @author Daniel Preciado-Marquez
  */
+@Slf4j
 @Service
 public class ReportService {
 
@@ -49,16 +52,14 @@ public class ReportService {
 	/**
 	 * Fetches the report content for all jobs in the pipeline.
 	 * The map contains one entry for each job, where the name of the job is used as the key.
+	 * The content is null for jobs that did not finish,
+	 * as well as for jobs whose content could not be fetched, so a single failing module does not prevent the report.
 	 *
 	 * @param project The project to fetch the data for.
 	 * @return Map containing the report data for each job.
-	 * @throws InternalIOException              If converting the request data into JSON failed.
-	 * @throws InternalMissingHandlingException If generating the request content failed.
-	 * @throws InternalRequestException         If making the request failed.
 	 */
 	@Transactional
-	public Map<String, @Nullable ModuleReportContent> fetchReportData(final ProjectEntity project)
-			throws InternalIOException, InternalMissingHandlingException, InternalRequestException {
+	public Map<String, @Nullable ModuleReportContent> fetchReportData(final ProjectEntity project) {
 		final Map<String, @Nullable ModuleReportContent> reportData = new HashMap<>();
 
 		for (final ExecutionStepEntity executionStep : project.getPipelines().get(0).getStages()) {
@@ -68,10 +69,17 @@ public class ReportService {
 					continue;
 				}
 
-				if (externalProcess.isSkip()) {
+				if (externalProcess.isSkip() || externalProcess.getExternalProcessStatus() != ProcessStatus.FINISHED) {
 					reportData.put(job.getName(), null);
-				} else {
+					continue;
+				}
+
+				try {
 					reportData.put(job.getName(), fetchReportData(externalProcess));
+				} catch (final InternalIOException | InternalMissingHandlingException | InternalRequestException e) {
+					log.warn("Failed to fetch the report content of job '{}' for project '{}', leaving it out: {}",
+					         job.getName(), project.getId(), e.getMessage());
+					reportData.put(job.getName(), null);
 				}
 			}
 		}

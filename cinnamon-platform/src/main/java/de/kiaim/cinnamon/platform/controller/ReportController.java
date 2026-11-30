@@ -59,7 +59,8 @@ public class ReportController {
 	}
 
 	@Operation(summary = "Returns the report content for all jobs.",
-	           description = "Returns the report content for all jobs.")
+	           description = "Returns the report content for all jobs. " +
+	                         "The content is null for jobs that did not finish or whose content could not be fetched.")
 	@ApiResponses(value = {
 			@ApiResponse(responseCode = "200", description = "Report content generated successfully.",
 			             content = @Content(
@@ -80,7 +81,7 @@ public class ReportController {
 
 	@Operation(summary = "Renders the report as a PDF.",
 	           description = "Renders the report as a PDF on the server side. " +
-	                         "Requires a configured report renderer and a finished technical evaluation. " +
+	                         "Requires a configured report renderer and a confirmed dataset. " +
 	                         "Rendering can take several seconds.")
 	@ApiResponses(value = {
 			@ApiResponse(responseCode = "200", description = "The PDF of the report.",

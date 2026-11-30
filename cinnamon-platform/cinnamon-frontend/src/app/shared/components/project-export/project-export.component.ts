@@ -197,13 +197,11 @@ export class ProjectExportComponent implements OnInit, AfterViewInit {
 
     /**
      * Checks if the report can be exported.
-     * The report requires the results of the technical evaluation.
-     * @param evaluationInfo The status of the evaluation stage.
+     * The report only requires the confirmed dataset, sections of steps that did not finish are left out.
      * @protected
      */
-    protected isReportAvailable(evaluationInfo: ExecutionStep): boolean {
-        return evaluationInfo.processes.some(process =>
-            process.step === 'technical_evaluation' && process.externalProcessStatus === ProcessStatus.FINISHED);
+    protected isReportAvailable(): boolean {
+        return this.statusService.isStepCompleted(Steps.VALIDATION);
     }
 
     /**

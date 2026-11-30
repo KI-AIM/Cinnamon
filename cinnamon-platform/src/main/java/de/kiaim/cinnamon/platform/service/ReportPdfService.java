@@ -1,11 +1,9 @@
 package de.kiaim.cinnamon.platform.service;
 
-import de.kiaim.cinnamon.model.enumeration.ProcessStatus;
 import de.kiaim.cinnamon.platform.exception.InternalRequestException;
 import de.kiaim.cinnamon.platform.model.configuration.CinnamonConfiguration;
 import de.kiaim.cinnamon.platform.model.configuration.ReportRendererConfiguration;
-import de.kiaim.cinnamon.platform.model.entity.ExecutionStepEntity;
-import de.kiaim.cinnamon.platform.model.entity.ExternalProcessEntity;
+import de.kiaim.cinnamon.platform.model.entity.DataSetEntity;
 import de.kiaim.cinnamon.platform.model.entity.ProjectEntity;
 import de.kiaim.cinnamon.platform.model.entity.UserEntity;
 import org.jspecify.annotations.Nullable;
@@ -55,11 +53,6 @@ public class ReportPdfService {
 	 */
 	private static final String GOTENBERG_URL_ROUTE = "/forms/chromium/convert/url";
 
-	/**
-	 * Name of the job whose results are required for the report.
-	 */
-	private static final String REQUIRED_JOB = "technical_evaluation";
-
 	private final CinnamonConfiguration cinnamonConfiguration;
 	private final JsonMapper jsonMapper;
 	private final ReportRenderTokenService reportRenderTokenService;
@@ -74,7 +67,8 @@ public class ReportPdfService {
 
 	/**
 	 * Checks if the report can be rendered for the given project.
-	 * Requires a configured renderer and a finished technical evaluation.
+	 * Requires a configured renderer and a confirmed dataset.
+	 * Results of the pipeline are optional, sections of jobs that have not finished are left out of the report.
 	 *
 	 * @param project The project.
 	 * @return True if the report can be rendered.
@@ -84,15 +78,8 @@ public class ReportPdfService {
 			return false;
 		}
 
-		for (final ExecutionStepEntity executionStep : project.getPipelines().get(0).getStages()) {
-			for (final ExternalProcessEntity process : executionStep.getProcesses()) {
-				if (process.getJob().getName().equals(REQUIRED_JOB)) {
-					return process.getExternalProcessStatus() == ProcessStatus.FINISHED;
-				}
-			}
-		}
-
-		return false;
+		final DataSetEntity dataSet = project.getOriginalData().getDataSet();
+		return dataSet != null && dataSet.isConfirmedData();
 	}
 
 	/**

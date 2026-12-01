@@ -5,18 +5,22 @@ import { AnonymizationAttributeConfigurationService } from './anonymization-attr
 import { AnonymizationService } from './anonymization.service';
 import { ConfigurationService } from 'src/app/shared/services/configuration.service';
 import { TextAnonymizationConfigurationService } from './text-anonymization-configuration.service';
+import { of } from 'rxjs';
 
 describe('AnonymizationService', () => {
     let service: AnonymizationService;
 
     beforeEach(() => {
         const projectService = new ProjectService({} as HttpClient)
+        const httpClient = {
+            get: () => of({profiles: []}),
+        } as unknown as HttpClient;
 
         service = new AnonymizationService(
             new AnonymizationAttributeConfigurationService(new FormBuilder()),
-            new TextAnonymizationConfigurationService(new FormBuilder(), {} as HttpClient),
-            {} as HttpClient,
-            new ConfigurationService({} as HttpClient, projectService),
+            new TextAnonymizationConfigurationService(new FormBuilder(), httpClient),
+            httpClient,
+            new ConfigurationService(httpClient, projectService),
             projectService
         );
     });

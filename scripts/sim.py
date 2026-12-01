@@ -9,7 +9,7 @@ import requests
 import yaml
 from requests.auth import HTTPBasicAuth
 
-from sim_config import SimConfig, Profile
+from sim_config import SimConfig, Profile, User
 
 NUMBER_PROJECTS = 1
 GAP = 0
@@ -32,37 +32,6 @@ def print_info(context: CinnamonContext, message: Any):
 
 def create_auth(context: CinnamonContext):
     return HTTPBasicAuth(context.email, context.password)
-
-
-def register_user(context: CinnamonContext):
-    url = f"{context.url}/user/register"
-    form_data = {"email": context.email, "password": context.password, "passwordRepeated": context.password}
-    response = requests.post(url, json=form_data)
-    if response.status_code == 200:
-        print_info(context, f"User created: {context.email}")
-    else:
-        print_info(context, f"Failed to create user: {response.json()}")
-
-
-def login(context: CinnamonContext) -> bool:
-    url = f"{context.url}/user/login"
-    response = requests.get(url, auth=create_auth(context))
-    if response.status_code == 200:
-        print_info(context, f"Login successful: {context.email}")
-        return True
-    else:
-        print_info(context, f"Failed to login: {response.json()}")
-        return False
-
-
-def delete_user(context: CinnamonContext):
-    url = f"{context.url}/user/delete"
-    files = {"email": (None, context.email), "password": (None, context.password)}
-    response = requests.delete(url, auth=create_auth(context), files=files)
-    if response.status_code == 200:
-        print_info(context, f"User deleted: {context.email}")
-    else:
-        print_info(context, f"Failed to delete user: {response.json()}")
 
 
 def post_start_workflow(context: CinnamonContext):
@@ -114,9 +83,6 @@ def delete_workflow(context: CinnamonContext) -> tuple[bool, str]:
 
 
 def workflow(context: CinnamonContext) -> tuple[bool, str]:
-    delete_user(context)
-    register_user(context)
-
     status = post_start_workflow(context)
     if status is None:
         return False
@@ -130,7 +96,7 @@ def workflow(context: CinnamonContext) -> tuple[bool, str]:
     return delete_workflow(context)
 
 
-def single_execution(profile: Profile):
+def single_execution(profile: Profile, user: User):
     if profile.result_directory is None:
         print("Target directory not specified in profile.")
         return
@@ -140,8 +106,8 @@ def single_execution(profile: Profile):
     for project_index in range(NUMBER_PROJECTS):
         context = CinnamonContext()
         context.url = profile.cinnamon_url
-        context.email = "project" + str(project_index)
-        context.password = "Project" + str(project_index)
+        context.email = user.username
+        context.password = user.password
         context.config_file = profile.config_file
         context.data_file = profile.data_file
         context.result_directory = profile.result_directory
@@ -158,7 +124,7 @@ def single_execution(profile: Profile):
         threads[project_index].join()
 
 
-def directory_execution(profile: Profile):
+def directory_execution(profile: Profile, user: User):
     if profile.source_directory is None:
         print("Source directory not specified in profile.")
         return
@@ -192,8 +158,8 @@ def directory_execution(profile: Profile):
         print(f"Processing {filename}...")
         context = CinnamonContext()
         context.url = profile.cinnamon_url
-        context.email = "project0"
-        context.password = "Project0"
+        context.email = user.username
+        context.password = user.password
         context.config_file = profile.config_file
         context.data_file = os.path.join(profile.source_directory, filename)
         context.result_directory = profile.result_directory if profile.result_directory is not None else profile.source_directory
@@ -217,15 +183,16 @@ def main():
     config = SimConfig.from_yaml("sim-config.yml")
 
     active_profile = config.active_profile
-    if active_profile is None:
-        print("Active profile not found.")
+    active_user = config.active_user
+    if active_profile is None or active_user is None:
+        print("Active profile or user not found.")
         return
 
     print(f"Running with profile: {active_profile.name}")
     if active_profile.mode == 'single_execution':
-        single_execution(active_profile)
+        single_execution(active_profile, active_user)
     elif active_profile.mode == 'directory_execution':
-        directory_execution(active_profile)
+        directory_execution(active_profile, active_user)
     else:
         print(f"Invalid mode: {active_profile.mode}")
 

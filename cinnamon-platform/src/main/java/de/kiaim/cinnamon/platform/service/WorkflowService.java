@@ -93,7 +93,7 @@ public class WorkflowService {
 	 *                                                   If no processor exists for the selected data source type.
 	 * @throws InternalRequestException                  If the request to the external server for starting the process failed.
 	 */
-	@Transactional
+	@Transactional(rollbackFor = BadConfigurationFileException.class)
 	public UUID startWorkflow(final String userEmail, @Nullable MultipartFile dataFile,
 	                          final MultipartFile configurationFile)
 			throws BadAlgorithmException, BadArgumentException, BadConfigurationFileException,
@@ -189,13 +189,15 @@ public class WorkflowService {
 	 * @throws InternalIOException                 If the dataset could not be serialized.
 	 *                                             If adding a resource to the ZIP file failed.
 	 * @throws InternalMissingHandlingException    If no data processor for the target file type could be found.
+	 * @throws InternalRequestException            If rendering the report failed.
 	 */
 	@Transactional
 	public ResponseEntity<StreamingResponseBody> deleteWorkflow(final String userEmail, final String workflowId,
 	                                                            final HttpServletResponse response)
 			throws BadArgumentException, BadConfigurationNameException, BadStateException, BadStepNameException,
 					       BadUserException, BadProjectException, InternalDataSetPersistenceException,
-					       InternalInvalidStateException, InternalIOException, InternalMissingHandlingException {
+					       InternalInvalidStateException, InternalIOException, InternalMissingHandlingException,
+					       InternalRequestException {
 		final UserEntity user = userService.getUserByUsernameOrThrow(userEmail);
 		final ProjectEntity project = projectService.getProject(user, workflowId);
 

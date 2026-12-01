@@ -180,6 +180,18 @@
                     </div>
                 </ng-container>
 
+                <!-- Report, rendered on the server side -->
+                <div class="box-name">Report</div>
+                <div>
+                    <mat-checkbox #resource color="primary"
+                                  [value]="'report'"
+                                  [checked]="selectedResources.includes('report')"
+                                  [disabled]="!isReportAvailable()"
+                                  (input)="updateChecked()">
+                        Report (PDF)
+                    </mat-checkbox>
+                </div>
+
             </div>
         </div>
 

@@ -8,6 +8,7 @@ import {
     TextSynthesisConfigurationService
 } from "@features/synthetization/services/text-synthesis-configuration.service";
 import { FileUploadComponent } from "@shared/components/file-upload/file-upload.component";
+import { JobLabels } from "@shared/model/job-labels";
 import { Status } from "@shared/model/status";
 import { DataConfigurationService } from "@shared/services/data-configuration.service";
 import { catchError, combineLatest, map, Observable, of, shareReplay, switchMap, tap } from "rxjs";
@@ -48,14 +49,7 @@ import { ConfigurationSelectionComponent } from "../configuration-selection/conf
 })
 export class ConfigurationPageComponent implements OnInit {
     protected readonly Mode = Mode;
-    protected readonly jobLabels: Record<string, string> = {
-        anonymization: "Tabular Anonymization",
-        synthetization: "Synthetization",
-        technical_evaluation: "Technical Evaluation",
-        risk_evaluation: "Risk Evaluation of the synthesized dataset",
-        risk_evaluation_o: "Privacy Score Calculation of the original dataset",
-        text_anonymization: "Text Anonymization",
-    };
+    protected readonly jobLabels = JobLabels;
 
     @Input() public configurationInfo!: ConfigurationInfo;
     @Input() public step!: Steps;

@@ -1,3 +1,4 @@
+import { getDefaultColorScheme } from "@shared/model/colors";
 import { Type } from "class-transformer";
 
 export class ProjectSettings {
@@ -11,7 +12,7 @@ export class ProjectSettings {
 }
 
 export class MetricSettings  {
-    colorScheme: string = "Default";
+    colorScheme: string = getDefaultColorScheme().name;
 
     useUserDefinedImportance: boolean;
     userDefinedImportance: MetricImportanceDefinition;

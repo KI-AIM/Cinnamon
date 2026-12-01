@@ -637,7 +637,7 @@ export class ReportComponent implements OnInit {
         return Math.min(Math.max(value, min), max);
     }
 
-    protected getColors(value: string): Color[] {
+    protected getColors(value: string | null): Color[] {
         return this.statisticsService.getColorSchemeGradient(value);
     }
 

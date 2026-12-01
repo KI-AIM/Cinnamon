@@ -104,8 +104,8 @@ public class ReportRenderTokenFilter extends OncePerRequestFilter {
 	public static boolean isAllowedRequest(final String method, final String path, final String projectId) {
 		final String projectPath = "/api/project/" + projectId;
 
-		if (method.equals("POST")) {
-			return path.equals(projectPath + RENDER_ERROR_PATH);
+		if ("POST".equals(method)) {
+			return (projectPath + RENDER_ERROR_PATH).equals(path);
 		}
 
 		return ALLOWED_METHODS.contains(method) &&

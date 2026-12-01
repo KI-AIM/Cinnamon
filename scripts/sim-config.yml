@@ -16,3 +16,6 @@ profiles:
     cinnamon_url: http://localhost:8080/api
     source_directory: "./resources/automation"
     config_file: "./resources/config.yaml"
+users:
+  - username: api_user
+    password: changeme

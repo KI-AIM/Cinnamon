@@ -16,7 +16,6 @@
             <mat-label>Sampler</mat-label>
             <mat-select [formControl]="$any(studyGroup.controls['sampler'])">
                 <mat-option value="tpe">TPE</mat-option>
-                <mat-option value="grid">Grid</mat-option>
                 <mat-option value="nsgaii">NSGA-II</mat-option>
             </mat-select>
             <mat-icon matSuffix class="icon-enabled"
@@ -26,8 +25,8 @@
             <info-explanation>
                 <p>
                     Algorithm used to propose hyperparameter combinations.
-                    Grid exhaustively tests all combinations, TPE performs Bayesian
-                    optimisation, NSGA-II is a genetic algorithm for multi-objective search.
+                    TPE performs Bayesian optimisation, NSGA-II is a genetic
+                    algorithm for multi-objective search.
                 </p>
             </info-explanation>
         </app-information-dialog>

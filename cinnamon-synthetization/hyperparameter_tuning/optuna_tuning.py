@@ -1,7 +1,10 @@
 """
 Optuna-based hyperparameter tuning for tabular synthesizers.
 
-Primary engine for searching `parameter_grids/<synth>.yaml` spaces.
+Primary engine for searching the per-synthesizer parameter spaces, which are
+read from `parameter_ranges/<synth>.yaml` (continuous intervals, plus plain
+lists for genuinely categorical parameters such as a scheduler name). A missing
+file raises ``FileNotFoundError``.
 
 Each trial fits a fresh synthesizer and optimizes the synthesizer's own fit
 metric (a training loss or a goodness-of-fit score returned by ``fit()``); the
@@ -12,9 +15,8 @@ Public surface:
     - OptunaResult dataclass
     - optimize(...) function
     - _build_sampler / _build_pruner factories
-    - _build_search_space (YAML -> optuna-suggest mapping)
 
-The mapping from `parameter_grids/<synth>.yaml` entries to suggest calls:
+The mapping from `parameter_ranges/<synth>.yaml` entries to suggest calls:
 
     * Plain list of scalars (int / float / str / bool):
         -> trial.suggest_categorical
@@ -42,9 +44,17 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 try:
-    from .artifact_writer import save_artifact as _save_artifact
+    from .artifact_writer import (
+        save_artifact as _save_artifact,
+        make_run_dir as _make_run_dir,
+        _dump_yaml,
+    )
 except ImportError:
-    from artifact_writer import save_artifact as _save_artifact
+    from artifact_writer import (  # type: ignore[no-redef]
+        save_artifact as _save_artifact,
+        make_run_dir as _make_run_dir,
+        _dump_yaml,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +67,7 @@ def _repo_relative(*parts: str) -> Path:
 DEFAULT_SYNTHESIZER_CONFIG_DIR = _repo_relative(
     "synthetic_tabular_data_generator", "synthesizer_config"
 )
-DEFAULT_PARAMETER_GRIDS_DIR = _repo_relative("hyperparameter_tuning", "parameter_grids")
+DEFAULT_PARAMETER_RANGES_DIR = _repo_relative("hyperparameter_tuning", "parameter_ranges")
 
 DEFAULT_ARTIFACT_DIR = _repo_relative("outputs", "hyperparameter_tuning")
 CONFIG_GROUPS = ("model_parameter", "model_fitting", "sampling")
@@ -127,20 +137,20 @@ def build_default_algorithm_config(
     return {"synthetization_configuration": {"algorithm": algo}}
 
 
-def get_parameter_grid(
+def get_parameter_ranges(
     synthesizer_type: str,
-    grids_dir: Path = DEFAULT_PARAMETER_GRIDS_DIR,
+    ranges_dir: Path = DEFAULT_PARAMETER_RANGES_DIR,
     strict: bool = True,
 ) -> Dict[str, Any]:
     """
-    Load per-synthesizer hyperparameter grid YAML from `parameter_grids/<synth>.yaml`.
+    Load the per-synthesizer search space from `parameter_ranges/<synth>.yaml`.
 
     Aliases:
       - "tabddpm" -> "ddpm" (repo synthesizer id is "ddpm")
     """
     alias_map = {"tabddpm": "ddpm"}
     synth = alias_map.get(synthesizer_type, synthesizer_type)
-    path = grids_dir / f"{synth}.yaml"
+    path = ranges_dir / f"{synth}.yaml"
     if not path.exists():
         if strict:
             raise FileNotFoundError(
@@ -194,8 +204,7 @@ class OptunaResult:
 
     Attributes:
         best_params:           Flat dict of best parameter values, keyed by
-                               ``"<group>__<name>"`` matching the sklearn
-                               grid convention.
+                               ``"<group>__<name>"``.
         best_score:            Best fit metric observed (per the study's
                                optimization direction).
         best_algorithm_config: ``algorithm_config`` dict ready to feed into
@@ -218,37 +227,34 @@ class OptunaResult:
     per_synthesizer: List[Dict[str, Any]] = field(default_factory=list)
 
 
-def _build_sampler(
-    name: str,
-    search_space: Optional[Mapping[str, Sequence[Any]]] = None,
-    seed: Optional[int] = None,
-) -> Any:
+def _n_startup_trials(n_trials: int) -> int:
+    """Exploratory (random) trials before the sampler starts optimizing:
+    20% of the study, rounded down, but always at least one."""
+    return max(1, int(n_trials) // 5)
+
+
+def _build_sampler(name: str, seed: Optional[int] = None, n_trials: Optional[int] = None) -> Any:
     """
     Construct an Optuna sampler from a short name.
 
     Supported names:
         "tpe"     -> ``optuna.samplers.TPESampler``        (Bayesian, default)
         "cmaes"   -> ``optuna.samplers.CmaEsSampler``
-        "grid"    -> ``optuna.samplers.GridSampler`` (requires ``search_space``)
         "random"  -> ``optuna.samplers.RandomSampler``
         "qmc"     -> ``optuna.samplers.QMCSampler``
         "nsgaii"  -> ``optuna.samplers.NSGAIISampler``
 
-    The ``search_space`` argument is only used by the grid sampler and must
-    map parameter names to the *exact* lists of values the search will
-    enumerate.
+    With ``n_trials`` given, TPE and CMA-ES explore for ``_n_startup_trials``
+    trials instead of Optuna's fixed default (10 for TPE).
     """
     import optuna
 
     key = (name or "tpe").strip().lower()
+    startup = {} if n_trials is None else {"n_startup_trials": _n_startup_trials(n_trials)}
     if key == "tpe":
-        return optuna.samplers.TPESampler(seed=seed)
+        return optuna.samplers.TPESampler(seed=seed, **startup)
     if key == "cmaes":
-        return optuna.samplers.CmaEsSampler(seed=seed)
-    if key == "grid":
-        if not search_space:
-            raise ValueError("GridSampler requires a non-empty search_space.")
-        return optuna.samplers.GridSampler(dict(search_space), seed=seed)
+        return optuna.samplers.CmaEsSampler(seed=seed, **startup)
     if key == "random":
         return optuna.samplers.RandomSampler(seed=seed)
     if key == "qmc":
@@ -290,17 +296,17 @@ def _is_hashable(value: Any) -> bool:
     return True
 
 
-def _flatten_yaml_grid(grid_yaml: Mapping[str, Any]) -> Dict[str, Any]:
+def _flatten_spec(spec_yaml: Mapping[str, Any]) -> Dict[str, Any]:
     """
-    Flatten the per-group YAML grid into a single dict keyed by
+    Flatten the per-group YAML search space into a single dict keyed by
     ``"<group>__<param>"`` while preserving the original value shape.
     """
     flat: Dict[str, Any] = {}
     for group in CONFIG_GROUPS:
-        group_grid = grid_yaml.get(group) or {}
-        if not isinstance(group_grid, dict):
+        group_spec = spec_yaml.get(group) or {}
+        if not isinstance(group_spec, dict):
             raise ValueError(f"YAML group '{group}' must be a mapping")
-        for param, values in group_grid.items():
+        for param, values in group_spec.items():
             flat[f"{group}__{param}"] = values
     return flat
 
@@ -342,7 +348,11 @@ def _suggest_for(
             )
         )
         if is_int:
-            return trial.suggest_int(key, int(lo), int(hi), step=int(step) if step else 1)
+            step_i = int(step) if step else 1
+            # optuna's IntDistribution only allows log with step == 1.
+            return trial.suggest_int(
+                key, int(lo), int(hi), step=step_i, log=use_log and step_i == 1
+            )
         return trial.suggest_float(
             key,
             float(lo),
@@ -361,54 +371,6 @@ def _suggest_for(
         return deepcopy(spec[int(idx)])
 
     return trial.suggest_categorical(key, [spec])
-
-
-def _build_search_space(grid_yaml: Mapping[str, Any]) -> Dict[str, List[Any]]:
-    """
-    Build an Optuna ``GridSampler`` search space from the YAML grid.
-
-    Lists are kept as-is. Non-hashable list members are replaced by their
-    integer index (matching the ``__idx`` keys produced inside the
-    objective). Range-dicts are materialised by stepping through the
-    declared range.
-    """
-    flat = _flatten_yaml_grid(grid_yaml)
-    space: Dict[str, List[Any]] = {}
-    for key, spec in flat.items():
-        if _is_range_dict(spec):
-            lo = spec["min"]
-            hi = spec["max"]
-            step = spec.get("step")
-            declared_type = str(spec.get("type", "")).lower()
-            if (
-                declared_type == "int"
-                or (
-                    declared_type != "float"
-                    and isinstance(lo, int)
-                    and isinstance(hi, int)
-                )
-            ):
-                step_i = int(step) if step else 1
-                space[key] = list(range(int(lo), int(hi) + 1, step_i))
-            else:
-                if step is None:
-                    mid = (float(lo) + float(hi)) / 2.0
-                    space[key] = [float(lo), mid, float(hi)]
-                else:
-                    values: List[float] = []
-                    v = float(lo)
-                    while v <= float(hi) + 1e-12:
-                        values.append(round(v, 12))
-                        v += float(step)
-                    space[key] = values
-        elif isinstance(spec, list):
-            if all(_is_hashable(v) for v in spec):
-                space[key] = list(spec)
-            else:
-                space[f"{key}__idx"] = list(range(len(spec)))
-        else:
-            space[key] = [spec]
-    return space
 
 
 def _build_algorithm_config_inputs(
@@ -444,7 +406,7 @@ def _run_single(
     train_size: float,
     random_state: int,
     config_dir: Path,
-    grids_dir: Path,
+    ranges_dir: Path,
     algorithm_config_base: Optional[Mapping[str, Any]] = None,
     artifact_dir: Optional[Path] = None,
     optuna_config_path: Optional[str] = None,
@@ -457,11 +419,11 @@ def _run_single(
         base_cfg = build_default_algorithm_config(synthesizer, config_dir=config_dir)
     else:
         base_cfg = deepcopy(algorithm_config_base)
-    grid_yaml = get_parameter_grid(synthesizer, grids_dir=grids_dir, strict=True)
-    parameter_specs = _flatten_yaml_grid(grid_yaml)
 
-    grid_space = _build_search_space(grid_yaml) if sampler.lower() == "grid" else None
-    sampler_obj = _build_sampler(sampler, search_space=grid_space, seed=random_state)
+    parameter_specs = _flatten_spec(
+        get_parameter_ranges(synthesizer, ranges_dir=ranges_dir, strict=True)
+    )
+    sampler_obj = _build_sampler(sampler, seed=random_state, n_trials=n_trials)
     pruner_obj = _build_pruner(pruner)
 
     maximize = direction.lower() != "minimize"
@@ -471,6 +433,15 @@ def _run_single(
         "params": None,
     }
 
+    # The run directory has to exist before the first trial so that per-trial
+    # artifacts can be written into it.
+    resolved_study_name = study_name or f"cinnamon_{synthesizer}"
+    start_time = datetime.now(timezone.utc)
+    run_dir = (
+        _make_run_dir(artifact_dir, resolved_study_name, start_time)
+        if artifact_dir is not None else None
+    )
+
     def objective(trial: "optuna.trial.Trial") -> float:
         resolved: Dict[str, Any] = {}
         for key, spec in parameter_specs.items():
@@ -478,6 +449,20 @@ def _run_single(
 
         config_inputs = _build_algorithm_config_inputs(synthesizer, base_cfg, resolved)
         algorithm_config = build_algorithm_config_from_params(config_inputs)
+
+        # Written before the fit, so that a trial whose fit raises still leaves
+        # its parameter choice behind. The score is not repeated here; it is
+        # already in study.yaml and best_trial.yaml.
+        if run_dir is not None:
+            try:
+                trial_dir = run_dir / f"trial_{trial.number}"
+                trial_dir.mkdir(parents=True, exist_ok=True)
+                _dump_yaml(
+                    trial_dir / "params.yaml",
+                    {k: v for k, v in resolved.items() if not k.endswith("__idx")},
+                )
+            except Exception as exc:  # pragma: no cover - defensive
+                logger.warning("Could not write params.yaml for trial %s: %s", trial.number, exc)
 
         logger.info(
             "Optuna trial: synthesizer=%s trial=%s params=%s",
@@ -524,7 +509,7 @@ def _run_single(
         return score
 
     study = optuna.create_study(
-        study_name=study_name or f"cinnamon_{synthesizer}",
+        study_name=resolved_study_name,
         sampler=sampler_obj,
         pruner=pruner_obj,
         direction=direction,
@@ -532,7 +517,6 @@ def _run_single(
         load_if_exists=storage is not None,
     )
 
-    start_time = datetime.now(timezone.utc)
     study.optimize(
         objective,
         n_trials=n_trials,
@@ -560,7 +544,8 @@ def _run_single(
                 end_time=end_time,
                 optuna_config_path=optuna_config_path,
                 data_path=data_path,
-                grids_dir=grids_dir,
+                ranges_dir=ranges_dir,
+                run_dir=run_dir,
             )
         except Exception as exc:
             logger.error("Failed to save tuning artifact: %s", exc)
@@ -608,7 +593,7 @@ def optimize(
     train_size: float = 0.8,
     random_state: int = 42,
     config_dir: Path = DEFAULT_SYNTHESIZER_CONFIG_DIR,
-    grids_dir: Path = DEFAULT_PARAMETER_GRIDS_DIR,
+    ranges_dir: Path = DEFAULT_PARAMETER_RANGES_DIR,
     algorithm_config_base: Optional[Mapping[str, Any]] = None,
     artifact_dir: Optional[Path] = None,
     optuna_config_path: Optional[str] = None,
@@ -635,7 +620,7 @@ def optimize(
         target_variable: Recorded as artifact metadata only.
         synthesizer: Synthesizer id (e.g. ``"ddpm"``) or a list of ids for
             a cross-synthesizer search.
-        sampler: One of ``tpe / cmaes / grid / random / qmc / nsgaii``.
+        sampler: One of ``tpe / cmaes / random / qmc / nsgaii``.
         n_trials: Trials per synthesizer.
         pruner: One of ``median / hyperband / successive_halving / none``.
         direction: ``maximize`` or ``minimize`` — must match the synthesizer's
@@ -648,7 +633,7 @@ def optimize(
         train_size: Recorded as artifact metadata only.
         random_state: Seed forwarded to the sampler.
         config_dir: Path to ``synthesizer_config/`` (override for tests).
-        grids_dir: Path to ``parameter_grids/`` (override for tests).
+        ranges_dir: Path to ``parameter_ranges/`` (override for tests).
         artifact_dir: Directory under which a single timestamped run
             subdirectory is created after the study completes (one per study).
             Pass ``None`` (default) to skip artifact persistence.
@@ -692,7 +677,7 @@ def optimize(
                 train_size=train_size,
                 random_state=random_state,
                 config_dir=config_dir,
-                grids_dir=grids_dir,
+                ranges_dir=ranges_dir,
                 algorithm_config_base=algorithm_config_base,
                 artifact_dir=artifact_dir,
                 optuna_config_path=optuna_config_path,
@@ -736,5 +721,4 @@ __all__ = [
     "optimize",
     "_build_sampler",
     "_build_pruner",
-    "_build_search_space",
 ]

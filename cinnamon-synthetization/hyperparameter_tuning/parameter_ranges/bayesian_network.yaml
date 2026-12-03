@@ -1,0 +1,16 @@
+# Continuous search space for the Bayesian network.
+#
+# Only one knob is tunable here, and it only became effective together with
+# the switch to struct_learning_search_method="hillclimb" in
+# algorithms/bayesian_network.py -- under the plugin default "tree_search"
+# the iteration count is ignored entirely and every trial returns the same
+# score. Bounds match synthesizer_config/bayesian_network.yaml (1..1000).
+#
+# Deliberately absent:
+#   * struct_learning_score -- _get_structure_scorer() drives BOTH the DAG
+#     search and the fit metric, so tuning it would redefine the objective
+#     between trials and make the scores incomparable.
+#   * encoder_max_clusters / encoder_noise_scale -- they only affect the
+#     sampling path, never the fitted DAG, so they cannot move the score.
+model_fitting:
+  struct_learning_n_iter: {min: 10, max: 1000, type: int}

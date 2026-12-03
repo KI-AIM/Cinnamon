@@ -32,6 +32,8 @@ class BayesianNetworkSynthesizer(TabularDataSynthesizer):
         self._model_kwargs = {
             "encoder_max_clusters": int(synth_params["encoder_max_clusters"]),
             "encoder_noise_scale": float(synth_params["encoder_noise_scale"]),
+            "struct_learning_search_method": "hillclimb",
+            "struct_max_indegree": 2,
             "struct_learning_n_iter": int(training_params["struct_learning_n_iter"]),
             "sampling_patience": int(1000),
             "compress_dataset": bool(False),

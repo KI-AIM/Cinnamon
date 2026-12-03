@@ -12,11 +12,10 @@ configurations:
       - name: sampler
         type: string
         label: Sampler
-        description: Algorithm used to propose hyperparameter combinations. Grid exhaustively tests all combinations, TPE performs Bayesian optimisation, NSGA is a genetic algorithm for multi-objective search.
+        description: Algorithm used to propose hyperparameter combinations. TPE performs Bayesian optimisation, NSGA is a genetic algorithm for multi-objective search.
         default_value: tpe
         ui_hidden: true
         values:
-          - grid
           - tpe
           - nsgaii
 
@@ -43,8 +42,8 @@ configurations:
       - name: timeout_minutes
         type: integer
         label: Timeout (minutes)
-        description: Maximum total runtime in minutes. The study stops after this duration even if not all trials have completed.
+        description: Maximum total runtime in minutes. The study stops after this duration even if not all trials have completed. Set to 0 for no time limit, so the study runs until every trial has finished.
         default_value: 60
-        min_value: 1
+        min_value: 0
         max_value: 100000
 

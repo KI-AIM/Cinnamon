@@ -1,0 +1,26 @@
+# Continuous search space for TVAE.
+#
+# Only parameters that synthesizer_config/tvae.yaml exposes are tuned; every
+# other knob keeps the default the platform sends. See PARAMETER_RANGES.md.
+#
+# Reference points: Xu et al. 2019 use encoder and decoder of 2x128, embedding
+# 128, batch 500, 300 epochs; synthcity 0.2.11 plugin_tvae defaults to 3x500
+# with embedding 500. tvae.py feeds number_of_layers/number_of_units_in_layers
+# to encoder AND decoder, so the two halves are always symmetric.
+#
+# number_of_layers is capped at 5, and that cap is not cosmetic: the VAE builds
+# its decoder from RESIDUAL blocks (TVAEPlugin._fit hardcodes
+# decoder_residual=True), and synthcity widens a residual block by its own width
+# at every layer -- mlp.py: `n_units_hidden += residual * n_units_hidden`. Depth
+# therefore multiplies the parameter count by ~4 per layer instead of adding a
+# constant. Measured at 293 units: 4 layers = 4.0M params (16 MB pickle),
+# 5 = 14.7M (59 MB), 6 = 56.9M (228 MB), 8 = 894.9M (3.6 GB, ~10 h per trial).
+# A 50-trial run at max 8 managed 3 trials in 25 hours. 5 is also the cap in
+# synthcity's own recommended space.
+model_parameter:
+  embedding_dim:             {min: 32, max: 512, type: int, log: true}
+  number_of_layers:          {min: 1, max: 5, type: int}
+  number_of_units_in_layers: {min: 64, max: 512, type: int, log: true}
+model_fitting:
+  batch_size: {min: 64, max: 1000, type: int, log: true}
+  epochs:     {min: 50, max: 2000, type: int}

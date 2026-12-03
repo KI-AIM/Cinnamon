@@ -1,0 +1,17 @@
+# Continuous search space for CTGAN.
+#
+# Only parameters that synthesizer_config/ctgan.yaml exposes are tuned; every
+# other knob keeps the default the platform sends. See PARAMETER_RANGES.md for
+# the literature behind each bound.
+#
+# Reference points: Xu et al. 2019 (NeurIPS) use 2 hidden layers of 256 units
+# for both generator and discriminator, batch 500, 300 epochs; synthcity
+# 0.2.11 plugin_ctgan defaults to 2x500, batch 200. Each interval brackets
+# both. ctgan.py mirrors layers/units onto generator AND discriminator, so the
+# network is symmetric by construction.
+model_parameter:
+  number_of_layers:          {min: 1, max: 4, type: int}
+  number_of_units_in_layers: {min: 64, max: 512, type: int, log: true}
+model_fitting:
+  batch_size: {min: 64, max: 1024, type: int, log: true}
+  epochs:     {min: 50, max: 500, type: int}

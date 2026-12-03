@@ -1,0 +1,17 @@
+# Continuous search space for Adversarial Random Forest.
+#
+# Centred on Watson et al. 2023 ("Adversarial Random Forests for Density
+# Estimation and Generative Modeling") and synthcity 0.2.11 plugin_arf
+# (num_trees 30, min_node_size 5, max_iters 10), clamped to the min/max in
+# synthesizer_config/arf.yaml (num_trees <= 100).
+#
+# min_node_size stays >= 2: arfpy prunes leaves below it and errors out on
+# degenerate leaves, and synthcity's own message advises increasing it.
+# max_iters keeps synthcity's default budget of 10 as its ceiling. arf.py runs
+# with early_stop=False, so arfpy trains until the OOB accuracy reaches 0.5 or
+# the budget is used up -- widen the bound if longer runs are worth it.
+model_parameter:
+  num_trees:     {min: 10, max: 100, type: int, log: true}
+  min_node_size: {min: 2, max: 20, type: int, log: true}
+model_fitting:
+  max_iters: {min: 1, max: 10, type: int}

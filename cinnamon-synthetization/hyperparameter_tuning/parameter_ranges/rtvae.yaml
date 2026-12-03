@@ -1,0 +1,17 @@
+# Continuous search space for RTVAE.
+#
+# Only parameters that synthesizer_config/rtvae.yaml exposes are tuned; every
+# other knob keeps the default the platform sends. See PARAMETER_RANGES.md.
+#
+# synthcity 0.2.11 plugin_rtvae defaults to 3 hidden layers of 500 units,
+# embedding 500, batch 200, n_iter 1000. The platform caps several of these
+# harder than the other synthesizers (layers <= 5, units 50..500, n_iter
+# <= 500), and the intervals below respect those ceilings.
+model_parameter:
+  data_encoder_max_clusters: {min: 5, max: 20, type: int}
+  number_of_layers:          {min: 1, max: 5, type: int}
+  number_of_units_in_layers: {min: 50, max: 500, type: int, log: true}
+  n_units_embedding:         {min: 64, max: 1000, type: int, log: true}
+model_fitting:
+  batch_size: {min: 32, max: 512, type: int, log: true}
+  n_iter:     {min: 100, max: 500, type: int}

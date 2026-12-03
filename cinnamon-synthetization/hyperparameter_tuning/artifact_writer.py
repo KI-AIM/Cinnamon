@@ -439,6 +439,30 @@ def load_artifact(run_dir: Path) -> Dict[str, Any]:
     return result
 
 
+def make_run_dir(
+    artifact_dir: Any,
+    study_name: str,
+    start_time: datetime,
+) -> Optional[Path]:
+    """
+    Create and return ``<artifact_dir>/<study_name>_<YYYYMMDD_HHMMSS>``.
+
+    This is the single place that owns the run-directory naming convention, so
+    that callers which need the directory *before* the study finishes (to write
+    per-trial artifacts into it) agree with :func:`save_artifact`.
+
+    Returns ``None`` if the directory cannot be created. Callers are expected to
+    treat that as "skip artifacts", not as a reason to abort the run.
+    """
+    run_dir = Path(artifact_dir) / f"{study_name}_{start_time.strftime('%Y%m%d_%H%M%S')}"
+    try:
+        run_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        logger.error("Failed to create artifact directory %s: %s", run_dir, exc)
+        return None
+    return run_dir
+
+
 def save_artifact(
     artifact_dir: Path,
     study: Any,
@@ -456,7 +480,8 @@ def save_artifact(
     end_time: datetime,
     optuna_config_path: Optional[str] = None,
     data_path: Optional[str] = None,
-    grids_dir: Optional[Path] = None,
+    ranges_dir: Optional[Path] = None,
+    run_dir: Optional[Path] = None,
 ) -> Path:
     """
     Persist the five artifact files for a completed Optuna study.
@@ -493,8 +518,8 @@ def save_artifact(
         Optional path to the ``optuna_config.yaml``.
     data_path:
         Optional CSV path recorded as metadata only.
-    grids_dir:
-        Optional path to ``parameter_grids/``.
+    ranges_dir:
+        Optional path to ``parameter_ranges/``.
 
     Returns
     -------
@@ -503,24 +528,21 @@ def save_artifact(
     """
     import optuna
 
-    ts = start_time.strftime("%Y%m%d_%H%M%S")
-    run_dir = artifact_dir / f"{study.study_name}_{ts}"
-
-    try:
-        run_dir.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        logger.error("Failed to create artifact directory %s: %s", run_dir, exc)
-        return run_dir
+    if run_dir is None:
+        # The caller did not need the directory up front, so create it now.
+        run_dir = make_run_dir(artifact_dir, study.study_name, start_time)
+        if run_dir is None:
+            return Path(artifact_dir)
 
     optuna_config_content = _read_yaml_file(optuna_config_path)
 
-    grid_yaml_path: Optional[str] = None
-    grid_yaml_content: Optional[Any] = None
-    if grids_dir is not None:
-        grid_path = grids_dir / f"{synthesizer}.yaml"
-        if grid_path.exists():
-            grid_yaml_path = str(grid_path)
-            grid_yaml_content = _read_yaml_file(grid_yaml_path)
+    ranges_yaml_path: Optional[str] = None
+    ranges_yaml_content: Optional[Any] = None
+    if ranges_dir is not None:
+        ranges_path = ranges_dir / f"{synthesizer}.yaml"
+        if ranges_path.exists():
+            ranges_yaml_path = str(ranges_path)
+            ranges_yaml_content = _read_yaml_file(ranges_yaml_path)
 
     input_data_info: Dict[str, Any] = {
         "path": data_path,
@@ -541,9 +563,9 @@ def save_artifact(
             "path": optuna_config_path,
             "content": optuna_config_content,
         },
-        "parameter_grid_yaml": {
-            "path": grid_yaml_path,
-            "content": grid_yaml_content,
+        "parameter_ranges_yaml": {
+            "path": ranges_yaml_path,
+            "content": ranges_yaml_content,
         },
         "input_data": input_data_info,
         "tuning_setup": {

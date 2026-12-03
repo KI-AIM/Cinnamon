@@ -158,4 +158,6 @@ synthesizer_tuning_metadata = {
     'arf': {'supported': True, 'direction': 'minimize'},
     'ddpm': {'supported': True, 'direction': 'minimize'},
     'rtvae': {'supported': True, 'direction': 'minimize'},
+    'dpgan': {'supported': True, 'direction': 'minimize'},
+    'pategan': {'supported': True, 'direction': 'minimize'},
 }

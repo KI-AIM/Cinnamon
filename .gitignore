@@ -12,6 +12,7 @@ scripts/resources/
 **/.DS_Store
 cinnamon-synthetization/outputs/
 cinnamon-text-anonymization/outputs/
+**/llm_responses*.log
 cinnamon-synthetization/workspace/
 start-local-macos.sh
 restart-platform-synthetization-macos.sh

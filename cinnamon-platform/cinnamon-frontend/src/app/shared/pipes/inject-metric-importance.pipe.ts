@@ -1,5 +1,5 @@
 import { Pipe, PipeTransform } from '@angular/core';
-import { MetricImportanceData, MetricSettings } from "@shared/model/project-settings";
+import { MetricImportance, MetricImportanceData, MetricSettings } from "@shared/model/project-settings";
 import { StatisticsValueTypes } from "@shared/model/statistics";
 
 /**
@@ -13,9 +13,9 @@ import { StatisticsValueTypes } from "@shared/model/statistics";
 })
 export class InjectMetricImportancePipe implements PipeTransform {
 
-  public transform(input: Array<[string, StatisticsValueTypes]>, config: MetricSettings): Array<[string, StatisticsValueTypes, number]> {
+  public transform(input: Array<[string, StatisticsValueTypes]>, config: MetricSettings, importantMetrics: Record<string, StatisticsValueTypes> = {}): Array<[string, StatisticsValueTypes, number]> {
       return input.map(value => {
-          return [value[0], value[1], MetricImportanceData[config.userDefinedImportance[value[0]]].value];
+          return [value[0], value[1], MetricImportanceData[config.userDefinedImportance?.[value[0]] ?? (Object.hasOwn(importantMetrics, value[0]) ? MetricImportance.IMPORTANT : MetricImportance.ADDITIONAL)].value];
       });
   }
 

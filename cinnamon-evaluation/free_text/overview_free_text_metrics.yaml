@@ -1,0 +1,157 @@
+free_text:
+  display_name: Text Pair Metrics
+  description: Compare original and synthetic texts in the same source row.
+  summary:
+    display_name: Summary
+    description: Each cell shows a score from 0 to 1. Text pairs are ranked by their average across available scores.
+      The first 100 pairs are shown. Blank cells indicate unavailable scores.
+  groups:
+  - group: Text Structure
+    description: Compares the length of paired texts, the length of their sentences, and how many sentences they use.
+    metrics:
+      - display_name: Text Length
+        function_name: text_length_pair_distribution
+        description: Compares the character counts of corresponding texts. Differences indicate compression or expansion.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: Sentence Length (Words)
+        function_name: text_sentence_length_pair_distribution
+        description: Compares mean words per sentence within each text. Lower synthetic values indicate shorter sentences.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: Sentence Count (Paired)
+        function_name: text_sentence_count_pair_distribution
+        description: Compares how many sentences each text uses to present its content.
+        visualization_type: plot
+        version: 0.1.0
+
+  - group: Rewriting
+    description: Compares reused wording, vocabulary variety, and how predictable each text is to the language model.
+    metrics:
+      - display_name: 2-Word Sequence Overlap
+        function_name: text_ngram_2_distribution
+        description: Measures how often consecutive 2-word sequences in the synthetic text also occur in its original. Higher
+          overlap means more reused wording.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: 3-Word Sequence Overlap
+        function_name: text_ngram_3_distribution
+        description: Measures how often consecutive 3-word sequences in the synthetic text also occur in its original. Higher
+          overlap means more reused wording.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: 5-Word Sequence Overlap
+        function_name: text_ngram_5_distribution
+        description: Measures how often consecutive 5-word sequences in the synthetic text also occur in its original. Higher
+          overlap means more reused wording.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: Distinct-1
+        function_name: text_distinct_1_distribution
+        description: Compares the share of unique 1-word sequences within corresponding texts. Lower values indicate more repetition.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: Distinct-2
+        function_name: text_distinct_2_distribution
+        description: Compares the share of unique 2-word sequences within corresponding texts. Lower values indicate more repetition.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: Distinct-3
+        function_name: text_distinct_3_distribution
+        description: Compares the share of unique 3-word sequences within corresponding texts. Lower values indicate more repetition.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: Token Jaccard
+        function_name: text_jaccard_distribution
+        description: Measures shared vocabulary relative to all distinct words in the pair. High overlap can reflect shared terminology.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: MATTR
+        function_name: text_lexical_mattr_distribution
+        description: Compares vocabulary variety within moving windows of up to 50 words. Lower values indicate more repetition
+          within passages.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: Perplexity (Paired)
+        function_name: text_perplexity_pair_distribution
+        description: Compares predictability under German GPT-2. Lower perplexity means the wording is more predictable to the
+          model.
+        visualization_type: plot
+        version: 0.1.0
+
+  - group: Semantic Similarity
+    description: Measures how closely the texts match in meaning overall and at the token level.
+    metrics:
+      - display_name: Embedding Cosine Similarity
+        function_name: text_embedding_cosine_distribution
+        description: Compares the overall meaning of the two texts. Changes to individual facts may have little effect.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: BERTScore Precision
+        function_name: text_bertscore_precision_distribution
+        description: Measures how closely synthetic tokens match contextually similar tokens in the original. Added information
+          can lower precision.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: BERTScore Recall
+        function_name: text_bertscore_recall_distribution
+        description: Measures how closely original tokens are represented in the synthetic text. Omitted information can lower
+          recall.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: BERTScore F1
+        function_name: text_bertscore_f1_distribution
+        description: Combines contextual token precision and recall to measure how closely original and synthetic wording match.
+        visualization_type: plot
+        version: 0.1.0
+
+  - group: Fact Preservation
+    description: Checks for missing, unsupported or conflicting information, including values from structured attributes.
+    metrics:
+      - display_name: Attribute Coverage (Paired)
+        function_name: text_pair_attribute_coverage_distribution
+        description: Compares expected structured source values with values found in the corresponding synthetic text using literal,
+          case-insensitive matching.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: NLI Entailment (Original → Synth)
+        function_name: text_nli_cross_entailment_distribution
+        description: Estimates how strongly the original supports the statements in the synthetic text.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: NLI Neutral (Original → Synth)
+        function_name: text_nli_cross_neutral_distribution
+        description: Estimates whether the original provides insufficient evidence for the synthetic statements.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: NLI Contradiction (Original → Synth)
+        function_name: text_nli_cross_contradiction_distribution
+        description: Estimates how strongly synthetic statements conflict with the original. A high value flags a potential factual
+          change.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: NLI Entailment (Synth → Original)
+        function_name: text_nli_cross_reverse_entailment_distribution
+        description: Estimates how strongly the synthetic text supports statements from the original.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: NLI Neutral (Synth → Original)
+        function_name: text_nli_cross_reverse_neutral_distribution
+        description: Estimates whether the synthetic text provides insufficient evidence for statements from the original.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: NLI Contradiction (Synth → Original)
+        function_name: text_nli_cross_reverse_contradiction_distribution
+        description: Estimates how strongly statements from the original conflict with the synthetic text.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: QA Consistency (Original → Synth)
+        function_name: text_qa_cross_forward_distribution
+        description: Checks whether the synthetic text preserves answers to questions about the original.
+        visualization_type: plot
+        version: 0.1.0
+      - display_name: QA Consistency (Synth → Original)
+        function_name: text_qa_cross_reverse_distribution
+        description: Checks whether answers to questions about the synthetic text are supported by the original.
+        visualization_type: plot
+        version: 0.1.0

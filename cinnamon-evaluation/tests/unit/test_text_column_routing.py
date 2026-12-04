@@ -1,6 +1,5 @@
 from pathlib import Path
 import sys
-import types
 
 import pandas as pd
 
@@ -10,24 +9,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 
-sys.modules.setdefault("phik", types.ModuleType("phik"))
-
-wordcloud_module = types.ModuleType("wordcloud")
-
-
-class DummyWordCloud:
-    def __init__(self, *args, **kwargs):
-        pass
-
-    def process_text(self, text):
-        return {}
-
-
-wordcloud_module.WordCloud = DummyWordCloud
-sys.modules.setdefault("wordcloud", wordcloud_module)
-
-
-from resemblance.tabular.metrics import get_text_columns
+from free_text.common import get_text_columns
 from visualization.vis_converter import is_metric_applicable_to_attribute
 
 
@@ -49,11 +31,10 @@ def test_get_text_columns_does_not_fallback_to_string_columns_without_metadata()
 
 
 def test_text_metrics_are_not_applicable_to_string_attributes():
-    assert is_metric_applicable_to_attribute("average_text_length", "STRING") is False
-    assert is_metric_applicable_to_attribute("wordcloud", "STRING") is False
+    assert is_metric_applicable_to_attribute("text_length_pair_distribution", "STRING") is False
 
 
 def test_shared_text_safe_metrics_remain_applicable():
     assert is_metric_applicable_to_attribute("distinct_values", "STRING") is True
     assert is_metric_applicable_to_attribute("missing_values_count", "STRING") is True
-    assert is_metric_applicable_to_attribute("average_text_length", "TEXT") is True
+    assert is_metric_applicable_to_attribute("text_length_pair_distribution", "TEXT") is True

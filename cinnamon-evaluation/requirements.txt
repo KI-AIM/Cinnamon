@@ -12,4 +12,11 @@ xgboost~=2.1.0
 lightgbm~=4.4.0
 tqdm~=4.66.4
 phik~=0.12.4
-wordcloud~=1.9.4
+
+# Local semantic text evaluation
+torch>=2.6,<3
+transformers>=4.41,<5
+sentence-transformers>=3,<6
+bert-score==0.3.13
+sentencepiece>=0.2,<1
+protobuf>=4.25,<7

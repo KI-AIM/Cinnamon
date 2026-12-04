@@ -4,9 +4,7 @@ import {
 } from "@shared/components/data-inspection-metric-table/data-inspection-metric-table.component";
 import {
     AttributeStatistics,
-    GraphType,
-    HistogramPlotData,
-    StatisticsData
+    GraphType
 } from "../../model/statistics";
 import { StatisticsService } from "../../services/statistics.service";
 import { DataType } from "../../model/data-type";
@@ -31,6 +29,9 @@ export class DataInspectionAttributeDetailsComponent implements OnInit {
     @Input() public sourceProcess: string | null = null;
     @Input() public mainData: 'real' | 'synthetic' = 'real';
     @Input() public processingSteps: string[] = [];
+    @Input() public freeTextLabel = '';
+
+    protected get freeTextMode(): boolean { return !!this.freeTextLabel; }
 
     protected graphType: GraphType = 'histogram';
     protected hasSynthetic: boolean = false;
@@ -52,12 +53,7 @@ export class DataInspectionAttributeDetailsComponent implements OnInit {
     }
 
     ngOnInit(): void {
-        const isTextAttribute = this.attributeStatistics.attribute_information.type === DataType.TEXT;
-        this.graphType = isTextAttribute
-            ? (this.getWordcloudPlotData()
-                ? 'wordcloud'
-                : (this.getWordcloudIndependentPlotData() ? 'wordcloud_independent' : 'frequency'))
-            : (this.isContinuous() ? 'histogram' : 'frequency');
+        this.graphType = this.isContinuous() ? 'histogram' : 'frequency';
         this.hasSynthetic = this.mainData == 'synthetic';
 
         if (this.hasSynthetic) {
@@ -69,10 +65,14 @@ export class DataInspectionAttributeDetailsComponent implements OnInit {
         }
 
         this.originalDisplayName = this.statisticsService.getOriginalName(this.sourceDataset);
-        this.datasetDisplayName = this.statisticsService.getSyntheticName(this.processingSteps);
+        this.datasetDisplayName = this.statisticsService.getSyntheticName(this.processingSteps) || 'Protected';
         this.metricConfig$ = this.projectConfigService.projectSettings$.pipe(
             map(val => val.metricConfiguration)
         );
+    }
+
+    protected get hasAdditionalMetrics(): boolean {
+        return Object.keys(this.attributeStatistics.details).length > 0;
     }
 
     protected isContinuous(): boolean {
@@ -83,15 +83,4 @@ export class DataInspectionAttributeDetailsComponent implements OnInit {
         return this.attributeStatistics.attribute_information.type === DataType.TEXT;
     }
 
-    protected getFrequencyPlotData(): StatisticsData<HistogramPlotData> | undefined {
-        return this.attributeStatistics.plot.text_length_distribution ?? this.attributeStatistics.plot.frequency_plot;
-    }
-
-    protected getWordcloudPlotData(): StatisticsData<HistogramPlotData> | undefined {
-        return this.attributeStatistics.plot.wordcloud;
-    }
-
-    protected getWordcloudIndependentPlotData(): StatisticsData<HistogramPlotData> | undefined {
-        return this.attributeStatistics.plot.wordcloud_independent;
-    }
 }

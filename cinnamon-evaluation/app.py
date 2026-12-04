@@ -46,6 +46,14 @@ CORS(app)
 app_dir = os.path.dirname(os.path.abspath(__file__))
 
 
+def flatten_free_text_groups(config):
+    return [
+        {**metric, 'section': {'title': group['group'], 'description': group['description'], 'order': order}}
+        for order, group in enumerate(config['free_text']['groups'])
+        for metric in group['metrics']
+    ]
+
+
 def get_metric_metadata(data_format: str, metric_type: str, evaluation_metadata: dict) -> Optional[dict]:
     """
     Retrieves and matches metadata for metrics based on data format and metric type.
@@ -72,7 +80,8 @@ def get_metric_metadata(data_format: str, metric_type: str, evaluation_metadata:
     if not metrics_dict:
         return None
 
-    metrics_metadata = evaluation_metadata.get(metric_type, {}).get('metrics', [])
+    metrics_metadata = (flatten_free_text_groups(evaluation_metadata) if metric_type == 'free_text'
+                        else evaluation_metadata.get(metric_type, {}).get('metrics', []))
     if not metrics_metadata:
         return None
 
@@ -88,6 +97,9 @@ def get_metric_metadata(data_format: str, metric_type: str, evaluation_metadata:
 
                 if metric.get('visualization_type'):
                     metric_data['visualization_type'] = metric['visualization_type']
+
+                if metric.get('section'):
+                    metric_data['section'] = metric['section']
 
                 if metric.get('disclaimer'):
                     metric_data['disclaimer'] = metric['disclaimer']
@@ -547,13 +559,17 @@ def evaluate_data(session_key, callback_url, attribute_config, evaluation_config
             'status_code': 500
         }
 
-    # Load Resemblance Metrics
+    # Load attribute metric definitions
     overview_resemblance_path = os.path.join(app_dir, 'resemblance', 'overview_resemblance_metrics.yaml')
     try:
         with open(overview_resemblance_path, 'r') as file:
             overview_metrics = yaml.safe_load(file)
+        with open(os.path.join(app_dir, 'free_text', 'overview_free_text_metrics.yaml'), 'r') as file:
+            free_text_config = yaml.safe_load(file)
+        overview_metrics['resemblance']['metrics'].extend(flatten_free_text_groups(free_text_config))
+        overview_metrics['free_text_summary'] = free_text_config['free_text']['summary']
     except FileNotFoundError as e:
-        error_message = f"Resemblance metrics file not found: {overview_resemblance_path}"
+        error_message = f"Attribute metrics file not found: {e.filename}"
         send_callback_error(callback_url, session_key, error_message, 404) # 404 Not Found
         return {
              'message': error_message,
@@ -561,7 +577,7 @@ def evaluate_data(session_key, callback_url, attribute_config, evaluation_config
              'status_code': 404
         }
     except yaml.YAMLError as e:
-        error_message = f"Error loading resemblance metrics YAML from {overview_resemblance_path}: {e}"
+        error_message = f"Error loading attribute metrics YAML: {e}"
         send_callback_error(callback_url, session_key, error_message, 500)
         return {
             'message': error_message,
@@ -569,7 +585,7 @@ def evaluate_data(session_key, callback_url, attribute_config, evaluation_config
             'status_code': 500
         }
     except Exception as e:
-        error_message = f"Unexpected error loading resemblance metrics from {overview_resemblance_path}: {e}"
+        error_message = f"Unexpected error loading attribute metrics: {e}"
         send_callback_error(callback_url, session_key, error_message, 500)
         return {
             'message': error_message,
@@ -645,10 +661,10 @@ def evaluate_data(session_key, callback_url, attribute_config, evaluation_config
     try:
         if data_format == 'cross-sectional':
             metrics_result = dispatch_metrics(processed_real_data, processed_synthetic_data, evaluation_config,
-                                             metric_functions_cross_sectional)
+                                             metric_functions_cross_sectional, raw_data=(real_data, synthetic_data))
         elif data_format == 'longitudinal':
             metrics_result = dispatch_metrics(processed_real_data, processed_synthetic_data, evaluation_config,
-                                             metric_functions_longitudinal)
+                                             metric_functions_longitudinal, raw_data=(real_data, synthetic_data))
         else:
             error_message = f"Data format not supported: {data_format}"
             send_callback_error(callback_url, session_key, error_message, 400) # 400 Bad Request
@@ -724,7 +740,8 @@ def evaluate_data(session_key, callback_url, attribute_config, evaluation_config
 
     # Enrich Metrics
     try:
-        enriched_metrics = enrich_metrics_with_descriptions(metrics_dict, overview_metrics, add_interpretation=True)
+        pair_count = len(real_data) if len(real_data) == len(synthetic_data) else 0
+        enriched_metrics = enrich_metrics_with_descriptions(metrics_dict, overview_metrics, pair_count=pair_count)
     except Exception as e:
         error_message = f"Error enriching metrics with descriptions: {e}"
         send_callback_error(callback_url, session_key, error_message, 500)
@@ -866,8 +883,13 @@ def get_evaluation_metrics(data_format):
     with open(file_path_utility, 'r') as uti_file:
         utility_config_yaml = yaml.safe_load(uti_file)
 
+    file_path_free_text = os.path.join(app_dir, 'free_text', 'overview_free_text_metrics.yaml')
+    with open(file_path_free_text, 'r') as text_file:
+        free_text_config_yaml = yaml.safe_load(text_file)
+
     resemblance_metadata = get_metric_metadata(data_format, "resemblance", evaluation_metadata=resemblance_config_yaml)
     utility_metadata = get_metric_metadata(data_format, "utility", evaluation_metadata=utility_config_yaml)
+    free_text_metadata = get_metric_metadata(data_format, "free_text", evaluation_metadata=free_text_config_yaml)
 
     if resemblance_metadata is None and utility_metadata is None:
         return jsonify({'error': 'Invalid data format provided.'}), 400
@@ -883,6 +905,11 @@ def get_evaluation_metrics(data_format):
                 'display_name': 'Resemblance Metrics',
                 'description': 'Metrics that evaluate the statistical similarity between protected and real data.',
                 'options': resemblance_metadata
+            },
+            'free_text': {
+                'display_name': 'Free Text Metrics',
+                'description': 'Pairwise comparison of corresponding original and synthetic texts.',
+                'options': free_text_metadata
             },
             'utility': {
                 'display_name': 'Utility Metrics',

@@ -38,7 +38,6 @@ import { ChartCalendarComponent } from './components/chart-calendar/chart-calend
 import { ChartDensityComponent } from './components/chart-density/chart-density.component';
 import { ChartFrequencyComponent } from './components/chart-frequency/chart-frequency.component';
 import { ChartSelectComponent } from './components/chart-select/chart-select.component';
-import { ChartWordcloudComponent } from './components/chart-wordcloud/chart-wordcloud.component';
 import { ChartComponent } from './components/chart/chart.component';
 import { ColorLegendComponent } from './components/color-legend/color-legend.component';
 import { ConfigurationFormComponent } from './components/configuration-form/configuration-form.component';
@@ -75,6 +74,7 @@ import {
 } from './components/data-inspection-utility-table/data-inspection-utility-table.component';
 import { DataInspectionUtilityComponent } from './components/data-inspection-utility/data-inspection-utility.component';
 import { DataInspectionComponent } from './components/data-inspection/data-inspection.component';
+import { FreeTextInspectionComponent } from './components/free-text-inspection/free-text-inspection.component';
 import { DataTableComponent } from "./components/data-table/data-table.component";
 import { FileUploadComponent } from "./components/file-upload/file-upload.component";
 import { InfoCardComponent } from './components/info-card/info-card.component';
@@ -110,7 +110,6 @@ import { PlaceholderInputComponent } from './components/placeholder-input/placeh
         // Components
         ChartDensityComponent,
         ChartFrequencyComponent,
-        ChartWordcloudComponent,
         ChartComponent,
         ChartSelectComponent,
         ChartCalendarComponent,
@@ -126,6 +125,7 @@ import { PlaceholderInputComponent } from './components/placeholder-input/placeh
         ConfigurationPageComponent,
         ConfigurationSelectionComponent,
         DataInspectionComponent,
+        FreeTextInspectionComponent,
         DataInspectionAttributeComponent,
         DataInspectionAttributeDetailsComponent,
         DataInspectionMetricTableComponent,
@@ -210,6 +210,7 @@ import { PlaceholderInputComponent } from './components/placeholder-input/placeh
         ConfigurationPageComponent,
         DataInspectionComponent,
         DataInspectionAttributeComponent,
+        FreeTextInspectionComponent,
         DataInspectionMetricTableComponent,
         DataInspectionRisksComponent,
         DataInspectionUtilityComponent,

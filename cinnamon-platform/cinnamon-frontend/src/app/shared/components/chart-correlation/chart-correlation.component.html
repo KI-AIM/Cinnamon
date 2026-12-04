@@ -1,0 +1,12 @@
+<div *ngIf="scoreRowCount > visibleScoreRows; else chartOnly" class="d-flex" (wheel)="scrollScores($event, scrollbar)">
+    <div class="flex-grow-1" style="min-width: 0;">
+        <ng-container *ngTemplateOutlet="chartOnly"></ng-container>
+    </div>
+    <div #scrollbar class="score-rows-scrollbar" tabindex="0" role="region" aria-label="Scroll text pairs"
+         [style.height.px]="visibleScoreRows * scoreRowHeight" (scroll)="showScoreRows(scrollbar.scrollTop)">
+        <div [style.height.px]="scoreRowCount * scoreRowHeight"></div>
+    </div>
+</div>
+<ng-template #chartOnly>
+    <div style="height: var(--chart-height, 300px);" echarts [options]="options" (chartInit)="onChartInit($event)"></div>
+</ng-template>

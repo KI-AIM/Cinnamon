@@ -188,7 +188,7 @@ def validate_and_extract_metrics(config: dict):
         raise ValueError(f"Unvalid Dataformat: {data_format}. Erwartet eines von {valid_formats}.")
 
     metrics = {}
-    sections = ['resemblance', 'utility', 'privacy']
+    sections = ['resemblance', 'free_text', 'utility', 'privacy']
 
     for section in sections:
         section_metrics = config.get('evaluation_configuration', {}).get(section, {})

@@ -7,7 +7,7 @@ import {
 import { MatDialog } from "@angular/material/dialog";
 import { areEnumValuesEqual } from "src/app/shared/helper/enum-helper";
 import { DataScale } from "src/app/shared/model/data-scale";
-import { AttributeStatistics, GraphType, HistogramPlotData, StatisticsData, StatisticsValueTypes } from "../../model/statistics";
+import { AttributeStatistics, GraphType, StatisticsValueTypes } from "../../model/statistics";
 import { StatisticsService } from "../../services/statistics.service";
 import { DataType } from "../../model/data-type";
 import { combineLatest, Observable } from "rxjs";
@@ -27,6 +27,9 @@ export class DataInspectionAttributeComponent implements OnInit {
     @Input() public sourceProcess: string | null = null;
     @Input() public mainData: 'real' | 'synthetic' = 'real';
     @Input() public processingSteps: string[] = [];
+    @Input() public freeTextLabel = '';
+
+    protected get freeTextMode(): boolean { return !!this.freeTextLabel; }
 
     protected metrics: Array<[string, StatisticsValueTypes]>;
     protected originalDisplayName: string;
@@ -47,12 +50,7 @@ export class DataInspectionAttributeComponent implements OnInit {
     }
 
     ngOnInit() {
-        const isTextAttribute = this.attributeStatistics.attribute_information.type === DataType.TEXT;
-        this.graphType = isTextAttribute
-            ? (this.getWordcloudPlotData()
-                ? 'wordcloud'
-                : (this.getWordcloudIndependentPlotData() ? 'wordcloud_independent' : 'frequency'))
-            : (this.isContinuous() ? 'histogram' : 'frequency');
+        this.graphType = this.isContinuous() ? 'histogram' : 'frequency';
         this.hasSynthetic = this.mainData == 'synthetic';
         this.metrics = this.projectConfigService.getAllMetrics(this.attributeStatistics);
         this.originalDisplayName = this.statisticsService.getOriginalName(this.sourceDataset);
@@ -69,18 +67,6 @@ export class DataInspectionAttributeComponent implements OnInit {
 
     protected isTextAttribute(): boolean {
         return this.attributeStatistics.attribute_information.type === DataType.TEXT;
-    }
-
-    protected getFrequencyPlotData(): StatisticsData<HistogramPlotData> | undefined {
-        return this.attributeStatistics.plot.text_length_distribution ?? this.attributeStatistics.plot.frequency_plot;
-    }
-
-    protected getWordcloudPlotData(): StatisticsData<HistogramPlotData> | undefined {
-        return this.attributeStatistics.plot.wordcloud;
-    }
-
-    protected getWordcloudIndependentPlotData(): StatisticsData<HistogramPlotData> | undefined {
-        return this.attributeStatistics.plot.wordcloud_independent;
     }
 
     protected openDetailsDialog(templateRef: TemplateRef<any>) {

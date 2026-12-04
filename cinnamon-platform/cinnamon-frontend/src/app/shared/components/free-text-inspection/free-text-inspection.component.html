@@ -1,0 +1,23 @@
+<section *ngFor="let group of metricGroups" class="mb-4">
+    <ng-container *ngIf="group.section as section">
+        <h3 class="h5 mb-1">{{ section.title }}</h3>
+        <p class="mb-2">{{ section.description }}</p>
+    </ng-container>
+    <div *ngFor="let metric of group.metrics" class="mb-2 border-top border-1">
+        <div class="mt-2">
+            <div class="fw-bold">{{ metric.label }}</div>
+            <p *ngFor="let note of metric.notes">{{ note }}</p>
+            <app-data-inspection-attribute [attributeStatistics]="metric.statistics" mainData="synthetic"
+                [freeTextLabel]="metric.label"
+                [sourceProcess]="sourceProcess"></app-data-inspection-attribute>
+        </div>
+    </div>
+</section>
+<section *ngIf="summaryInfo" class="mb-4">
+    <h3 class="h5 mb-1">{{ summaryInfo.display_name }}</h3>
+    <p class="mb-2">{{ summaryInfo.description }}</p>
+    <app-data-inspection-attribute *ngFor="let summary of summaries"
+        [attributeStatistics]="summary" mainData="synthetic" [freeTextLabel]="summaryInfo!.display_name"
+        [sourceProcess]="sourceProcess"></app-data-inspection-attribute>
+</section>
+<p *ngIf="!metricGroups.length">No paired text results are available. Run the evaluation with the desired text pair metrics.</p>

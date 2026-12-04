@@ -20,6 +20,9 @@ describe('ConfigurationPageComponent', () => {
   });
 
   it('treats missing free-text llm profile as submit-invalid', () => {
+    const data = new DataConfiguration();
+    data.configurations = [{type: DataType.INTEGER}, {type: DataType.TEXT}] as any;
+    (component as any).currentDataConfiguration = data;
     const form = new FormGroup({
       text_synthesis_configuration: new FormGroup({
         synthetization_configuration: new FormGroup({
@@ -41,12 +44,16 @@ describe('ConfigurationPageComponent', () => {
     (component as any).forms = { form };
     (component as any).oneEnabled = true;
     (component as any).selectedAlgorithm = { name: 'ctgan' };
+    (component as any).currentAlgorithms = [(component as any).selectedAlgorithm];
     (component as any).formValid = true;
 
     expect(component['submitInvalid']).toBeTrue();
   });
 
   it('allows free-text configurations without model_fitting group', () => {
+    const data = new DataConfiguration();
+    data.configurations = [{type: DataType.INTEGER}, {type: DataType.TEXT}] as any;
+    (component as any).currentDataConfiguration = data;
     const form = new FormGroup({
       text_synthesis_configuration: new FormGroup({
         synthetization_configuration: new FormGroup({
@@ -64,6 +71,7 @@ describe('ConfigurationPageComponent', () => {
     (component as any).forms = { form };
     (component as any).oneEnabled = true;
     (component as any).selectedAlgorithm = { name: 'ctgan' };
+    (component as any).currentAlgorithms = [(component as any).selectedAlgorithm];
     (component as any).formValid = true;
 
     expect(component['submitInvalid']).toBeFalse();

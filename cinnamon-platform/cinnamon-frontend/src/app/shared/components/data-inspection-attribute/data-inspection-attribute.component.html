@@ -30,22 +30,30 @@
         </div>
 
         <!-- Important metrics on the bottom -->
-        <div *ngIf="!hasSynthetic" class="mt-2">
+        <div *ngIf="!hasSynthetic || freeTextMode" class="mt-2">
             <div class="fw-bold">
                 Important Statistical Metrics
             </div>
             <div>
                 <table>
-                    <tr *ngFor="let metricData of metrics | injectMetricImportance:pageData.projectSettings.metricConfiguration | metricFilter:'':MetricImportance.IMPORTANT">
-                        <th>{{ metricData[1].display_name }}:</th>
-                        <td>{{ statisticsService.formatNumber(statisticsService.getValue(metricData[1].values, mainData), {max: 3, min: 3, dataType: attributeStatistics.attribute_information.type}) }}</td>
+                    <tr *ngIf="(freeTextMode && attributeStatistics.overview?.resemblance_score) as score">
+                        <th>Score:</th>
+                        <td title="Agreement of the means (0–1)" [style.color]="statisticsService.getColorScheme(pageData.projectSettings.metricConfiguration.colorScheme)[score.color_index]">
+                            {{ statisticsService.formatNumber(score.value, {maximumFractionDigits: 3}) }}
+                        </td>
                     </tr>
+                    @for (metricData of freeTextMode ? metrics : (metrics | injectMetricImportance:pageData.projectSettings.metricConfiguration:attributeStatistics.important_metrics | metricFilter:'':MetricImportance.IMPORTANT); track metricData[0]) {
+                        <tr>
+                            <th>{{ metricData[1].display_name }}:</th>
+                            <td>{{ statisticsService.formatNumber(statisticsService.getValue(metricData[1].values, mainData), {max: freeTextMode ? null : 3, min: 3, maximumFractionDigits: 3, dataType: attributeStatistics.attribute_information.type}) }}</td>
+                        </tr>
+                    }
                 </table>
             </div>
         </div>
 
         <!-- Resemblance overview on the bottom  -->
-        <div *ngIf="hasSynthetic" class="mt-2">
+        <div *ngIf="hasSynthetic && !freeTextMode" class="mt-2">
             <div class="fw-bold">
                Resemblance Overview
             </div>
@@ -97,23 +105,26 @@
                 </table>
             </div>
         </div>
+
     </div>
 
     <!-- Graph in the middle -->
-    <div class="" style="flex : 1 1 auto; min-width: 480px;">
+    <div style="flex:1 1 auto; min-width:480px;">
 
         <div class="w-100 h-100">
             <div class="d-flex" style="margin-left: 25px; margin-right: 30px; margin-bottom: -32px; height: 32px;">
-                <button *ngIf="hasSynthetic && graphType !== 'correlation'" mat-flat-button
+                <button *ngIf="hasSynthetic && graphType !== 'correlation' && !attributeStatistics.plot.score_heatmap" mat-flat-button
                         [matMenuTriggerFor]="colorLegend" class="flat-mat-form-button">
                     Legend
                 </button>
-                <app-chart-select [comparison]="hasSynthetic" [continuous]="isContinuous()"
-                                  [dataType]="attributeStatistics.attribute_information.type" [(graph)]="graphType"
-                                  [showWordcloudIndependent]="!!getWordcloudIndependentPlotData()"
-                                  [simple]="true" style="margin-left: auto">
+                <app-chart-select *ngIf="!freeTextMode && !isTextAttribute()" [comparison]="hasSynthetic && !!attributeStatistics.plot.visualize_columnwise_correlations" [continuous]="isContinuous()" [(graph)]="graphType" style="margin-left: auto">
                 </app-chart-select>
             </div>
+
+            <app-chart-correlation *ngIf="attributeStatistics.plot.score_heatmap as scores"
+                                   style="--chart-height: 436px;"
+                                   [colorScheme]="pageData.projectSettings.metricConfiguration.colorScheme"
+                                   [data]="scores"></app-chart-correlation>
 
             <ng-container *ngIf="graphType === 'correlation' && hasSynthetic && !isTextAttribute()">
                 <app-chart-correlation [colorScheme]="pageData.projectSettings.metricConfiguration.colorScheme"
@@ -138,26 +149,12 @@
                                      [originalSeriesLabel]="originalDisplayName" [simple]="true"
                                      [syntheticSeriesLabel]="syntheticDisplayName"></app-chart-frequency>
             </ng-container>
-            <ng-container *ngIf="graphType === 'frequency' && !isContinuous() && getFrequencyPlotData()">
+            <ng-container *ngIf="graphType === 'frequency' && !isContinuous() && attributeStatistics.plot.frequency_plot">
                 <app-chart-frequency [colorScheme]="pageData.projectSettings.metricConfiguration.colorScheme"
                                      [columnConfiguration]="attributeStatistics.attribute_information"
-                                     [data]="getFrequencyPlotData()!" [limit]="null"
+                                     [data]="attributeStatistics.plot.frequency_plot!" [limit]="null"
                                      [originalSeriesLabel]="originalDisplayName" [simple]="true"
                                      [syntheticSeriesLabel]="syntheticDisplayName"></app-chart-frequency>
-            </ng-container>
-            <ng-container *ngIf="graphType === 'wordcloud' && getWordcloudPlotData()">
-                <app-chart-wordcloud [colorScheme]="pageData.projectSettings.metricConfiguration.colorScheme"
-                                     [columnConfiguration]="attributeStatistics.attribute_information"
-                                     [data]="getWordcloudPlotData()!"
-                                     [originalSeriesLabel]="originalDisplayName" [simple]="true"
-                                     [syntheticSeriesLabel]="syntheticDisplayName"></app-chart-wordcloud>
-            </ng-container>
-            <ng-container *ngIf="graphType === 'wordcloud_independent' && getWordcloudIndependentPlotData()">
-                <app-chart-wordcloud [colorScheme]="pageData.projectSettings.metricConfiguration.colorScheme"
-                                     [columnConfiguration]="attributeStatistics.attribute_information"
-                                     [data]="getWordcloudIndependentPlotData()!"
-                                     [originalSeriesLabel]="originalDisplayName" [simple]="true"
-                                     [syntheticSeriesLabel]="syntheticDisplayName"></app-chart-wordcloud>
             </ng-container>
             <ng-container *ngIf="attributeStatistics.attribute_information.type === DataType.DATE && graphType === 'heatmap'">
                 <app-chart-calendar [columnConfiguration]="attributeStatistics.attribute_information"
@@ -167,7 +164,7 @@
     </div>
 
     <!-- Button to open details on the right -->
-    <div class="d-flex flex-row" style="flex: 0 0 auto;">
+    <div *ngIf="!attributeStatistics.plot.score_heatmap" class="d-flex flex-row" style="flex: 0 0 auto;">
         <div class="m-auto">
             <button mat-raised-button color="primary" type="button" (click)="openDetailsDialog(detailsDialog)">Details
             </button>
@@ -177,10 +174,11 @@
 </div>
 
 <ng-template #detailsDialog>
-    <h2 mat-dialog-title class="dialog-title fs-4 fw-bold">Attribute Details "{{attributeStatistics.attribute_information.name}}"</h2>
+    <h2 mat-dialog-title class="dialog-title fs-4 fw-bold">{{ freeTextMode ? freeTextLabel + ' Details' : 'Attribute Details "' + attributeStatistics.attribute_information.name + '"' }}</h2>
     <mat-dialog-content class="mat-typography dialog-content">
         <app-data-inspection-attribute-details [attributeStatistics]="attributeStatistics" [mainData]="mainData"
-                                               [sourceDataset]="sourceDataset" [sourceProcess]="sourceProcess" [processingSteps]="processingSteps">
+                                               [sourceDataset]="sourceDataset" [sourceProcess]="sourceProcess" [processingSteps]="processingSteps"
+                                               [freeTextLabel]="freeTextLabel">
         </app-data-inspection-attribute-details>
     </mat-dialog-content>
     <mat-dialog-actions align="end">

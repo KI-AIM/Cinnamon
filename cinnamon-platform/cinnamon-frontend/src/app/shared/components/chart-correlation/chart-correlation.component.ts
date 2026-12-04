@@ -1,20 +1,21 @@
 import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { ColumnConfiguration } from "@shared/model/column-configuration";
 import { EChartsCoreOption } from "echarts/core";
+import type { GridComponentOption } from "echarts/components";
 import { ChartComponent, Entries } from "src/app/shared/components/chart/chart.component";
-import { CorrelationPlotData, OverallCorrelation, StatisticsData } from "src/app/shared/model/statistics";
+import { CorrelationPlotData, OverallCorrelation, ScoreHeatmapData, StatisticsData } from "src/app/shared/model/statistics";
 
 @Component({
     selector: 'app-chart-correlation',
     standalone: false,
-    templateUrl: '../chart/chart.component.html',
+    templateUrl: './chart-correlation.component.html',
     changeDetection: ChangeDetectionStrategy.Eager,
-    styleUrls: ['../chart/chart.component.less'],
+    styleUrls: ['./chart-correlation.component.less'],
 })
 export class ChartCorrelationComponent extends ChartComponent {
     @Input() public colorScheme!: string;
     @Input() columnConfiguration: ColumnConfiguration | null = null;
-    @Input() public data!: StatisticsData<CorrelationPlotData> | OverallCorrelation;
+    @Input() public data!: StatisticsData<CorrelationPlotData> | OverallCorrelation | ScoreHeatmapData;
     @Input() public originalSeriesLabel: string = "Original";
 
     /**
@@ -31,15 +32,55 @@ export class ChartCorrelationComponent extends ChartComponent {
     @Input() public simple: boolean = false;
     @Input() public syntheticSeriesLabel: string = "Synthetic";
 
-    protected override createChartOptions(): EChartsCoreOption {
-        const chartName = this.createChartName("Correlation", this.data, this.columnConfiguration, this.dataSetLabels());
+    protected readonly visibleScoreRows = 12;
+    protected readonly scoreRowHeight = 24;
 
-        const plotData = (this.data instanceof OverallCorrelation)
-            ? this.prepareOverallCorrelation(this.data)
-            : this.prepareCorrelationPlotData(this.data);
+    protected get scoreRowCount(): number {
+        return 'seriesData' in this.data ? this.data.yAxis.length : 0;
+    }
+
+    protected showScoreRows(scrollTop: number): void {
+        const start = Math.min(Math.floor(scrollTop / this.scoreRowHeight), this.scoreRowCount - this.visibleScoreRows);
+        this.chartInstances?.dispatchAction({
+            type: 'dataZoom', dataZoomId: 'score-rows', startValue: start, endValue: start + this.visibleScoreRows - 1,
+        });
+    }
+
+    protected scrollScores(event: WheelEvent, scrollbar: HTMLElement): void {
+        if (event.ctrlKey || event.shiftKey) return;
+        const previous = scrollbar.scrollTop;
+        const delta = event.deltaMode === 1 ? event.deltaY * this.scoreRowHeight
+            : event.deltaMode === 2 ? event.deltaY * scrollbar.clientHeight : event.deltaY;
+        scrollbar.scrollTop += delta;
+        if (scrollbar.scrollTop !== previous) event.preventDefault();
+    }
+
+    protected override createChartOptions(): EChartsCoreOption {
+        const data = this.data;
+        const isScoreHeatmap = 'seriesData' in data;
+        const chartName = isScoreHeatmap ? 'Text Pair Scores'
+            : this.createChartName("Correlation", data, this.columnConfiguration, this.dataSetLabels());
+        const plotData = isScoreHeatmap ? {
+            xAxis: data.xAxis,
+            yAxis: data.yAxis,
+            seriesData: data.seriesData,
+            customTooltip: true,
+        }
+            : data instanceof OverallCorrelation
+                ? this.prepareOverallCorrelation(data)
+                : this.prepareCorrelationPlotData(data);
+        const colors = this.statisticsService.getColorScheme(this.colorScheme).slice(1);
+        const chartOptions = this.graphOptions(this.simple, chartName, {showMargins: this.showMargins, showToolbox: this.showToolbox});
 
         return {
-            ...this.graphOptions(this.simple, chartName, {showMargins: this.showMargins, showToolbox: this.showToolbox}),
+            ...chartOptions,
+            ...(isScoreHeatmap ? {
+                grid: {...chartOptions['grid'] as GridComponentOption, bottom: 115},
+                dataZoom: plotData.yAxis.length > this.visibleScoreRows ? [{
+                    id: 'score-rows', type: 'inside', yAxisIndex: 0, disabled: true,
+                    startValue: 0, endValue: this.visibleScoreRows - 1,
+                }] : [],
+            } : {}),
             tooltip: {
                 // @ts-ignore
                 valueFormatter: (value) => {
@@ -57,12 +98,14 @@ export class ChartCorrelationComponent extends ChartComponent {
                 },
                 nameLocation: 'middle',
                 show: !this.simple,
+                ...(isScoreHeatmap ? {axisLabel: {rotate: 60, interval: 0, width: 110, overflow: 'truncate'}} : {}),
             },
             yAxis: {
                 type: 'category',
                 data: plotData.yAxis,
+                inverse: isScoreHeatmap,
                 axisLabel: {
-                    rotate: 90,
+                    rotate: isScoreHeatmap ? 0 : 90,
                 },
                 splitArea: {
                     show: true,
@@ -72,22 +115,22 @@ export class ChartCorrelationComponent extends ChartComponent {
             visualMap: {
                 min: 0,
                 max: 1,
-                calculable: true,
+                calculable: !isScoreHeatmap,
                 orient: 'horizontal',
                 left: 'center',
                 top: -5,
-                show: this.showVisualMap ?? !this.simple,
+                show: !isScoreHeatmap && (this.showVisualMap ?? !this.simple),
                 inRange: {
-                    color: this.statisticsService.getColorScheme(this.colorScheme).slice(1),
+                    color: isScoreHeatmap ? colors.reverse() : colors,
                 },
             },
             series: [
                 {
-                    name: 'Correlation',
+                    name: isScoreHeatmap ? 'Score' : 'Correlation',
                     type: 'heatmap',
                     data: plotData.seriesData,
                     label: {
-                        show: !this.simple,
+                        show: !this.simple && !isScoreHeatmap,
                         // @ts-ignore
                         formatter: (param) => this.formatNumber(param.value[2], null),
                     },

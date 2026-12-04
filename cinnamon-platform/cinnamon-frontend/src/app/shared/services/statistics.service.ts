@@ -407,6 +407,7 @@ export class StatisticsService {
     }
 
     public getValue(data: StatisticsData<any>, which : 'real' | 'synthetic'): number | string {
+        if (data[which] == null) return 'N/A';
         const type = typeof data[which];
 
         if (type === "number" || type === "string") {

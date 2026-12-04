@@ -4,24 +4,12 @@ from data_processing.post_process import (
     transform_variance_in_time_distance,
 )
 from typing import Dict, Any, List, Union, Optional
+from free_text.presentation import format_paired_plot, format_score_summary
 from .quality_ranges import determine_quality_range
 
 TEXT_ALLOWED_METRICS = {
     "missing_values_count",
     "distinct_values",
-}
-
-TEXT_EXCLUSIVE_METRICS = {
-    "average_text_length",
-    "text_length_fifth_percentile",
-    "text_length_q1",
-    "text_length_median",
-    "text_length_q3",
-    "text_length_ninety_fifth_percentile",
-    "text_length_distribution",
-    "text_length_hellinger_distance",
-    "wordcloud",
-    "wordcloud_independent",
 }
 
 
@@ -32,9 +20,9 @@ def is_metric_applicable_to_attribute(metric_name: str, attribute_type: Optional
     normalized_type = (attribute_type or "").upper()
 
     if normalized_type == "TEXT":
-        return metric_name in TEXT_ALLOWED_METRICS or metric_name in TEXT_EXCLUSIVE_METRICS
+        return metric_name.startswith("text_") or metric_name in TEXT_ALLOWED_METRICS
 
-    if metric_name in TEXT_EXCLUSIVE_METRICS:
+    if metric_name.startswith("text_"):
         return False
 
     return True
@@ -122,6 +110,7 @@ def add_metrics_to_config(config, metrics, metric_categories):
     Returns:
         dict: The updated configuration dictionary with metrics added.
     """
+    attribute_metrics = {**metrics.get("resemblance", {}), **metrics.get("free_text", {})}
     for attribute_entry in config["resemblance"]:
         attribute_name = attribute_entry["attribute_information"]["name"]
         attribute_type = attribute_entry["attribute_information"].get("type")
@@ -129,9 +118,9 @@ def add_metrics_to_config(config, metrics, metric_categories):
             for metric in metric_list:
                 if not is_metric_applicable_to_attribute(metric, attribute_type):
                     continue
-                if metric in metrics["resemblance"]:
-                    real_values = metrics["resemblance"][metric].get("real", {})
-                    synthetic_values = metrics["resemblance"][metric].get("synthetic", {})
+                if metric in attribute_metrics:
+                    real_values = attribute_metrics[metric].get("real", {})
+                    synthetic_values = attribute_metrics[metric].get("synthetic", {})
 
                     if attribute_name in real_values or attribute_name in synthetic_values:
                         attribute_entry[metric_category][metric] = {
@@ -142,7 +131,7 @@ def add_metrics_to_config(config, metrics, metric_categories):
     return config
 
 
-def enrich_metrics_with_descriptions(metrics_dict, yaml_config, add_interpretation=True):
+def enrich_metrics_with_descriptions(metrics_dict, yaml_config, add_interpretation=True, pair_count=0):
     """
     Adds descriptions, display names, and optionally interpretations to metrics from YAML configuration.
 
@@ -160,7 +149,8 @@ def enrich_metrics_with_descriptions(metrics_dict, yaml_config, add_interpretati
         metric_info[metric['function_name']] = {
             'display_name': metric['display_name'],
             'description': metric['description'],
-            'interpretation': metric.get('interpretation', '')
+            'interpretation': metric.get('interpretation', ''),
+            'section': metric.get('section'),
         }
 
     def enrich_section(section):
@@ -188,6 +178,23 @@ def enrich_metrics_with_descriptions(metrics_dict, yaml_config, add_interpretati
             for key, value in item.items():
                 if key in ['important_metrics', 'details', 'display_name']:
                     enriched_item[key] = enrich_section(value)
+                elif key == 'plot':
+                    plots = {}
+                    paired = []
+                    for name, plot in value.items():
+                        synthetic = plot.get('synthetic')
+                        if name in metric_info and isinstance(synthetic, dict) and 'points' in synthetic:
+                            metadata = metric_info[name]
+                            paired.append((metadata['display_name'], synthetic))
+                            plots[name] = format_paired_plot(synthetic, name, metadata)
+                        else:
+                            plots[name] = plot
+                    if pair_count and paired:
+                        plots['text_pair_summary'] = {
+                            **yaml_config['free_text_summary'],
+                            **format_score_summary(paired, pair_count),
+                        }
+                    enriched_item[key] = plots
                 else:
                     enriched_item[key] = value
             enriched_dict[category].append(enriched_item)

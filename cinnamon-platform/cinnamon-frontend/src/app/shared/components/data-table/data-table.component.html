@@ -27,7 +27,7 @@
         </div>
     </div>
     <div id="tableWrapper">
-        <table id="tableContent" mat-table [dataSource]="dataSource">
+        <table id="tableContent" mat-table [dataSource]="dataSource" [class.wrap-text-cells]="wrapTextCells">
             <!-- Position Column -->
             <ng-container matColumnDef="position" sticky>
                 <th mat-header-cell *matHeaderCellDef>No.</th>

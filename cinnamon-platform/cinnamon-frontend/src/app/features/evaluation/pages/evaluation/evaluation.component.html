@@ -115,7 +115,7 @@
                                             </mat-expansion-panel-header>
 
                                             <div>
-                                                <app-data-inspection sourceProcess="TECHNICAL_EVALUATION"
+                                                <app-data-inspection sourceProcess="TECHNICAL_EVALUATION" [hideTextAttributes]="true"
                                                                      mainData="synthetic"
                                                                      [processingSteps]="pageData.stage.processes[i].processSteps"></app-data-inspection>
                                             </div>
@@ -131,6 +131,14 @@
                                             <app-data-inspection-utility [metrics]="utility.methods">
                                             </app-data-inspection-utility>
 
+                                        </mat-expansion-panel>
+                                        <mat-expansion-panel>
+                                            <mat-expansion-panel-header>
+                                                <mat-panel-title>Text Pair Metrics</mat-panel-title>
+                                                <mat-panel-description>Direct comparisons of corresponding original and synthetic texts.</mat-panel-description>
+                                            </mat-expansion-panel-header>
+                                            <app-free-text-inspection [attributes]="statistics.statistics!.resemblance.attributes"
+                                                    sourceProcess="TECHNICAL_EVALUATION"></app-free-text-inspection>
                                         </mat-expansion-panel>
 
                                     </ng-container>

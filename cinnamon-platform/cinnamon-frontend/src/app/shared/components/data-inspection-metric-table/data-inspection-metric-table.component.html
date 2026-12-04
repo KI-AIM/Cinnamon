@@ -10,7 +10,7 @@
             <th>Value</th>
             <th></th>
         </tr>
-        <ng-container *ngFor="let metricData of metrics | injectMetricImportance:pageData.projectSettings.metricConfiguration | metricFilter:$safeNavigationMigration(tableData?.filter?.filterText):$safeNavigationMigration(tableData?.filter?.importance) | metricSorter:$safeNavigationMigration(tableData?.sort?.direction):$safeNavigationMigration(tableData?.sort?.column)">
+        <ng-container *ngFor="let metricData of metrics | injectMetricImportance:pageData.projectSettings.metricConfiguration:attributeStatistics.important_metrics | metricFilter:$safeNavigationMigration(tableData?.filter?.filterText):$safeNavigationMigration(tableData?.filter?.importance) | metricSorter:$safeNavigationMigration(tableData?.sort?.direction):$safeNavigationMigration(tableData?.sort?.column)">
             <ng-container *ngTemplateOutlet="metric; context: {data: metricData}">
             </ng-container>
         </ng-container>
@@ -20,14 +20,14 @@
         <tr class="no-select">
             <ng-container *ngTemplateOutlet="sortColumn; context: {name: 'Status', type: 'colorIndex', item: showInfo ? statusLegend : null}"></ng-container>
             <ng-container *ngTemplateOutlet="sortColumn; context: {name: 'Metric', type: 'metric'}"></ng-container>
-            <th>Original</th>
+            <th>{{ referenceDisplayName }}</th>
             <th>{{ datasetDisplayName }}</th>
             <ng-container *ngTemplateOutlet="sortColumn; context: {name: 'Diff (#)', type: 'absolute'}"></ng-container>
             <ng-container *ngTemplateOutlet="sortColumn; context: {name: 'Diff (%)', type: 'percentage'}"></ng-container>
             <th *ngIf="showInfo"></th>
         </tr>
 
-        <ng-container *ngFor="let metricData of metrics | injectMetricImportance:pageData.projectSettings.metricConfiguration | metricFilter:$safeNavigationMigration(tableData?.filter?.filterText):$safeNavigationMigration(tableData?.filter?.importance) | metricSorter:$safeNavigationMigration(tableData?.sort?.direction):$safeNavigationMigration(tableData?.sort?.column)">
+        <ng-container *ngFor="let metricData of metrics | injectMetricImportance:pageData.projectSettings.metricConfiguration:attributeStatistics.important_metrics | metricFilter:$safeNavigationMigration(tableData?.filter?.filterText):$safeNavigationMigration(tableData?.filter?.importance) | metricSorter:$safeNavigationMigration(tableData?.sort?.direction):$safeNavigationMigration(tableData?.sort?.column)">
             <ng-container *ngTemplateOutlet="metricComparison; context: {data: metricData, mc: pageData.projectSettings.metricConfiguration}">
             </ng-container>
         </ng-container>
@@ -67,30 +67,16 @@
         <tr>
             <td>
                 <div *ngIf="data && data[1].difference" class="metric-similarity"
-                     [style.background-color]="statisticsService.getColorScheme(mc.colorScheme)[getColorIndex(data[1])]">
+                     [style.background-color]="statisticsService.getColorScheme(mc.colorScheme)[data[1].difference.color_index ?? 0]">
                 </div>
             </td>
             <td>
                 {{ data[1].display_name }}
             </td>
-            <td>{{
-                    statisticsService.formatNumber(getValue(data[1].values, 'real'), {
-                        max: 3,
-                        min: 3,
-                        dataType: attributeStatistics.attribute_information.type
-                    })
-                }}
-            </td>
-            <td>{{
-                    statisticsService.formatNumber(getValue(data[1].values, 'synthetic'), {
-                        max: 3,
-                        min: 3,
-                        dataType: attributeStatistics.attribute_information.type
-                    })
-                }}
-            </td>
-            <td>{{ statisticsService.formatNumber(getDifference(data[1], 'absolute'), {dataType: attributeStatistics.attribute_information.type}) }}</td>
-            <td>{{ statisticsService.formatNumber(getDifference(data[1], 'percentage'), {max: 3, min: 3}) }}</td>
+            <td>{{ formatComparisonValue(data[1], 'real') }}</td>
+            <td>{{ formatComparisonValue(data[1], 'synthetic') }}</td>
+            <td>{{ formatComparisonValue(data[1], 'absolute') }}</td>
+            <td>{{ formatComparisonValue(data[1], 'percentage') }}</td>
             <td *ngIf="showInfo" class="information-column">
                 <a title="Show information" (click)="metricInfoTableComponent.open(data[1])" class="icon-enabled">
                     <mat-icon fontIcon="info"></mat-icon>

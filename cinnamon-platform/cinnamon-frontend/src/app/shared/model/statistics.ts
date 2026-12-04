@@ -52,6 +52,9 @@ export class AttributeStatistics {
 }
 
 export class PlotData {
+    score_heatmap?: ScoreHeatmapData;
+    text_pair_summary?: TextPairSummary;
+
     @Type(() => StatisticsData<DensityPlotData>)
     density?: StatisticsData<DensityPlotData>;
 
@@ -62,19 +65,27 @@ export class PlotData {
     frequency_plot?: StatisticsData<HistogramPlotData>;
 
     @Type(() => StatisticsData<HistogramPlotData>)
-    text_length_distribution?: StatisticsData<HistogramPlotData>;
-
-    @Type(() => StatisticsData<HistogramPlotData>)
-    wordcloud?: StatisticsData<HistogramPlotData>;
-
-    @Type(() => StatisticsData<HistogramPlotData>)
-    wordcloud_independent?: StatisticsData<HistogramPlotData>;
+    coverage_by_attribute?: StatisticsData<HistogramPlotData>;
 
     @Type(() => StatisticsData<CorrelationPlotData>)
     visualize_columnwise_correlations?: StatisticsData<CorrelationPlotData>;
 }
 
+export interface ScoreHeatmapData {
+    xAxis: string[];
+    yAxis: string[];
+    seriesData: number[][];
+}
+
+export interface TextPairSummary {
+    display_name: string;
+    description: string;
+    heatmap: ScoreHeatmapData;
+    important_metrics: AttributeStatistics['important_metrics'];
+}
+
 export class StatisticsMetaData {
+    unit?: string;
     display_name: string;
     description: string;
     interpretation: string;
@@ -141,6 +152,9 @@ export class DensityPlotData {
 }
 
 export class HistogramPlotData {
+    unit?: string;
+    series_label?: string;
+    y_max?: number;
     @Type(() => HistogramData)
     frequencies: HistogramData[];
 
@@ -149,7 +163,7 @@ export class HistogramPlotData {
 }
 
 export class HistogramData {
-    value: number;
+    value: number | null;
     color_index: number;
     label: string;
 }
@@ -242,7 +256,7 @@ export class OverallCorrelation extends StatisticsData<Array<Array<number>>> {
 
 export type UtilityMetricDataObject = { [key: string]: UtilityMetricData2 | UtilityMetricData3 };
 
-export type GraphType = 'correlation' | 'density' | 'frequency' | 'histogram' | 'heatmap' | 'wordcloud' | 'wordcloud_independent';
+export type GraphType = 'correlation' | 'density' | 'frequency' | 'histogram' | 'heatmap';
 
 function transformStatisticsValuesRecord(params: TransformFnParams): Record<string, StatisticsValueTypes> {
     if (!params.value) {

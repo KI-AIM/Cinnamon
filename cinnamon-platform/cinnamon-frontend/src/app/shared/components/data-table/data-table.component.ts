@@ -27,6 +27,7 @@ export class DataTableComponent implements OnInit, AfterViewInit {
     @Input() public hideHoldOutSplit: boolean = false;
     @Input() public staticColumns: string[] | null = null;
     @Input() public staticRows: Array<Record<string, unknown>> | null = null;
+    @Input() public wrapTextCells = false;
 
     protected readonly HoldOutSelector = HoldOutSelector;
 

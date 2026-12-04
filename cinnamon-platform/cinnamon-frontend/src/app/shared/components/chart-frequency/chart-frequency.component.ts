@@ -15,7 +15,7 @@ import { DataType } from "../../model/data-type";
 export class ChartFrequencyComponent extends ChartComponent {
     @Input() public colorScheme!: string;
     @Input() columnConfiguration!: ColumnConfiguration;
-    @Input() public data!: StatisticsData<HistogramPlotData>;
+    @Input() public data!: Partial<StatisticsData<HistogramPlotData>>;
     @Input() public simple: boolean = false;
     @Input() public limit: number | null = 10;
     @Input() public originalSeriesLabel: string = "Original";
@@ -23,78 +23,47 @@ export class ChartFrequencyComponent extends ChartComponent {
     @Input() syntheticSeriesLabel: string = "Synthetic";
 
     protected override createChartOptions(): EChartsCoreOption {
+        const plotData = this.data;
+        const unit = plotData.synthetic?.unit ?? plotData.real?.unit ?? '%';
         const dataSetLabels: StatisticsData<string> = {
-            real: this.originalSeriesLabel,
-            synthetic: this.syntheticSeriesLabel,
-        }
+            real: plotData.real?.series_label ?? this.originalSeriesLabel,
+            synthetic: plotData.synthetic?.series_label ?? this.syntheticSeriesLabel,
+        };
 
-        let keys: string[] | null = null;
-
+        const colors = this.statisticsService.getColorScheme(this.colorScheme);
+        const limit = this.limit;
         const series = [];
-        for (const [key, value] of Object.entries(this.data) as Entries<StatisticsData<HistogramPlotData>>) {
-            if (keys === null) {
-                keys = value.frequencies.map(val => val.label);
-            }
-
-            const allValues: number[] = value.frequencies.map(val => val.value);
-
-            let displayed: Array<{ value: number, itemStyle: { color: string } }>;
-            if (this.limit && allValues.length > this.limit) {
-                displayed = value.frequencies.slice(0, this.limit).map(val => {
-                    return {
-                        value: val.value,
-                        itemStyle: {
-                            color: this.statisticsService.getColorScheme(this.colorScheme)[val.color_index],
-                        }
-                    }
-                });
-
-                const sumAllValues = allValues.reduce((previousValue, currentValue) => previousValue + currentValue);
-                const sumMostCommon = displayed.reduce((previousValue, currentValue,) => previousValue + currentValue.value, 0);
-                displayed.push({
-                        value: sumAllValues - sumMostCommon,
-                        itemStyle: {
-                            color: this.statisticsService.getColorScheme(this.colorScheme)[5],
-                        }
-                    })
-            } else {
-                displayed = value.frequencies.map(val => {
-                   return {
-                       value: val.value,
-                       itemStyle: {
-                           color: this.statisticsService.getColorScheme(this.colorScheme)[val.color_index],
-                       }
-                   }
+        for (const [key, value] of Object.entries(plotData) as Entries<StatisticsData<HistogramPlotData>>) {
+            if (!value) continue;
+            const bins = value.frequencies;
+            const visible = limit ? bins.slice(0, limit) : bins;
+            const data = visible.map(bin => ({
+                value: bin.value,
+                itemStyle: {color: colors[bin.color_index]},
+            }));
+            if (limit && bins.length > limit) {
+                data.push({
+                    value: bins.slice(limit).reduce((sum, bin) => sum + (bin.value ?? 0), 0),
+                    itemStyle: {color: colors[5]},
                 });
             }
-
-            const displayedColors: string[] = [];
-            const allColors: number[] = value.frequencies.map(val => val.color_index);
-            allColors.forEach(val => {
-               displayedColors.push(this.statisticsService.getColorScheme(this.colorScheme)[val]);
-            });
-
             series.push({
                 name: dataSetLabels[key],
                 type: 'bar',
-                data: displayed,
+                data,
                 barGap: '-70%',
                 barMinHeight: 2,
-                color: displayedColors,
+                color: data.map(bar => bar.itemStyle.color),
             });
         }
-
-        let displayedKeys: string[];
-        if (this.limit && keys!.length > this.limit) {
-            const mostCommonKeys = keys!.splice(0, this.limit);
-            mostCommonKeys.push("Rest");
-            displayedKeys = mostCommonKeys;
-        } else {
-            displayedKeys = keys!;
+        const bins = (plotData.real ?? plotData.synthetic)?.frequencies ?? [];
+        const keys = (limit ? bins.slice(0, limit) : bins).map(bin => bin.label);
+        if (limit && bins.length > limit) {
+            keys.push('Rest');
         }
 
-        const chartTypeName = this.columnConfiguration.type === DataType.TEXT ? "Text Length" : "Frequency";
-        const chartName = this.createChartName(chartTypeName, this.data, this.columnConfiguration, dataSetLabels);
+        const chartTypeName = this.columnConfiguration.type === DataType.TEXT ? (plotData.real?.x_axis ?? plotData.synthetic?.x_axis ?? "Text Length") : "Frequency";
+        const chartName = this.createChartName(chartTypeName, plotData as StatisticsData<HistogramPlotData>, this.columnConfiguration, dataSetLabels);
 
         const options: EChartsCoreOption = {
             ...this.graphOptions(this.simple, chartName, {showToolbox: this.showToolbox}),
@@ -104,21 +73,20 @@ export class ChartFrequencyComponent extends ChartComponent {
                     type: 'shadow',
                 },
                 // @ts-ignore
-                valueFormatter: (value) => this.statisticsService.formatNumber(value, {dataType: null, max: 3, min: 3, unit: "%"})
+                valueFormatter: (value) => this.statisticsService.formatNumber(value, {dataType: null, max: 3, min: 3, unit: unit})
             },
             xAxis: {
                 type: 'category',
-                data: displayedKeys,
-                // name: reference!.x_axis,
+                data: keys,
                 nameGap: 25,
                 nameLocation: 'middle',
             },
             yAxis: {
-                // name: reference!.y_axis,
+                max: plotData.real?.y_max ?? plotData.synthetic?.y_max,
                 minInterval: 1,
                 axisLabel: {
                     show: !this.simple,
-                    formatter: '{value}%'
+                    formatter: unit ? `{value}${unit}` : '{value}'
                 },
             },
         };

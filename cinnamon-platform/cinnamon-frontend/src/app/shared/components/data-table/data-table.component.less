@@ -5,6 +5,16 @@ table {
     border-collapse: separate;
 }
 
+table.wrap-text-cells {
+    width: 100%;
+}
+
+table.wrap-text-cells .mat-mdc-cell:not(.mat-column-position) {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+}
+
 #tableWrapper {
     width: 100%;
     max-height:50vh;
@@ -12,6 +22,7 @@ table {
 }
 
 .table-control-row {
+    flex-wrap: wrap;
     border-bottom: 1px solid @mdc-grey-400;
 }
 
@@ -41,3 +52,8 @@ table {
     padding-right: 24px;
     text-align: center;
   }
+
+:host {
+    display: block;
+    min-width: 0;
+}

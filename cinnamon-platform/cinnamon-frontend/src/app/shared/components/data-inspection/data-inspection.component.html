@@ -34,7 +34,7 @@
                 </mat-form-field>
             </div>
 
-            <div *ngIf="(statistics.statistics!.resemblance.attributes | statisticsFilter:filterText) as filteredAttributes">
+            <div *ngIf="(resemblanceAttributes(statistics.statistics!.resemblance.attributes) | statisticsFilter:filterText) as filteredAttributes">
                 <div class="mb-2">Showing {{ filteredAttributes.filteredCount }} / {{ filteredAttributes.originalCount }}
                 </div>
 

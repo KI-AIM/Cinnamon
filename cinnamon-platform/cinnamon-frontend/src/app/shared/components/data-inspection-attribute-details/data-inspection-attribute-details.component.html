@@ -37,8 +37,10 @@
 
                 <ng-container *ngIf="hasSynthetic">
                     <app-data-inspection-metric-table [attributeStatistics]="attributeStatistics"
-                                                      [datasetDisplayName]="datasetDisplayName"
-                                                      [tableData]="importantMetricsTableData"
+                                                      [datasetDisplayName]="freeTextMode ? 'Protected' : datasetDisplayName"
+                                                      [freeTextComparison]="freeTextMode"
+                                                      [referenceDisplayName]="(freeTextMode && attributeStatistics.plot.frequency_plot?.real?.series_label === 'Ideal reference') ? 'Ideal reference' : 'Original'"
+                                                      [tableData]="freeTextMode ? null : importantMetricsTableData"
                                                       [tableType]="MetricTableType.COMPARISON">
                     </app-data-inspection-metric-table>
                 </ng-container>
@@ -55,18 +57,18 @@
         </div>
 
 
-        <div class="box">
+        <div class="box" *ngIf="freeTextMode || !isTextAttribute() || attributeStatistics.plot.frequency_plot">
 
-            <div class="box-name">
+                <div class="box-name">
+                    <ng-container *ngIf="freeTextMode; else standardGraphTitle">{{ freeTextLabel }}</ng-container>
+                    <ng-template #standardGraphTitle>
                 <ng-container *ngIf="attributeStatistics.plot.density">
                     Density/Histogram
                 </ng-container>
-                <ng-container *ngIf="(attributeStatistics.plot.frequency_plot || attributeStatistics.plot.text_length_distribution) && graphType !== 'wordcloud' && graphType !== 'wordcloud_independent'">
+                <ng-container *ngIf="attributeStatistics.plot.frequency_plot">
                     {{ isTextAttribute() ? 'Text Length' : 'Frequency' }}
                 </ng-container>
-                <ng-container *ngIf="(attributeStatistics.plot.wordcloud || attributeStatistics.plot.wordcloud_independent) && (graphType === 'wordcloud' || graphType === 'wordcloud_independent')">
-                    {{ graphType === 'wordcloud' ? 'Wordcloud Match' : 'Wordcloud Split' }}
-                </ng-container>
+                    </ng-template>
             </div>
             <div class="w-100 h-100" *ngIf="metricConfig$ | async as mc">
                 <div style="margin-top: .5rem; min-width: 525px;">
@@ -76,9 +78,7 @@
                                 [matMenuTriggerFor]="colorLegend" class="flat-mat-form-button">
                             Legend
                         </button>
-                        <app-chart-select [comparison]="hasSynthetic" [continuous]="isContinuous()"
-                                          [dataType]="attributeStatistics.attribute_information.type"
-                                          [showWordcloudIndependent]="!!getWordcloudIndependentPlotData()"
+                        <app-chart-select *ngIf="!freeTextMode && !isTextAttribute()" [comparison]="hasSynthetic && !!attributeStatistics.plot.visualize_columnwise_correlations" [continuous]="isContinuous()"
                                           [(graph)]="graphType" style="margin-left: auto;"></app-chart-select>
                     </div>
 
@@ -107,26 +107,12 @@
                         </app-chart-frequency>
                     </ng-container>
 
-                    <ng-container *ngIf="graphType === 'frequency' && !isContinuous() && getFrequencyPlotData()">
+                    <ng-container *ngIf="graphType === 'frequency' && !isContinuous() && attributeStatistics.plot.frequency_plot">
                         <app-chart-frequency [colorScheme]="mc.colorScheme"
                                              [columnConfiguration]="attributeStatistics.attribute_information"
-                                             [data]="getFrequencyPlotData()!" [limit]="null"
+                                             [data]="attributeStatistics.plot.frequency_plot!" [limit]="null"
                                              [originalSeriesLabel]="originalDisplayName"
                                              [syntheticSeriesLabel]="datasetDisplayName"></app-chart-frequency>
-                    </ng-container>
-                    <ng-container *ngIf="graphType === 'wordcloud' && getWordcloudPlotData()">
-                        <app-chart-wordcloud [colorScheme]="mc.colorScheme"
-                                             [columnConfiguration]="attributeStatistics.attribute_information"
-                                             [data]="getWordcloudPlotData()!"
-                                             [originalSeriesLabel]="originalDisplayName"
-                                             [syntheticSeriesLabel]="datasetDisplayName"></app-chart-wordcloud>
-                    </ng-container>
-                    <ng-container *ngIf="graphType === 'wordcloud_independent' && getWordcloudIndependentPlotData()">
-                        <app-chart-wordcloud [colorScheme]="mc.colorScheme"
-                                             [columnConfiguration]="attributeStatistics.attribute_information"
-                                             [data]="getWordcloudIndependentPlotData()!"
-                                             [originalSeriesLabel]="originalDisplayName"
-                                             [syntheticSeriesLabel]="datasetDisplayName"></app-chart-wordcloud>
                     </ng-container>
 
                     <ng-container *ngIf="attributeStatistics.attribute_information.type === DataType.DATE && graphType === 'heatmap'">
@@ -139,9 +125,17 @@
             </div>
         </div>
 
+        <div class="box" *ngIf="attributeStatistics.plot.coverage_by_attribute as coverage">
+            <div class="box-name">Coverage by Attribute (%)</div>
+            <app-chart-frequency *ngIf="metricConfig$ | async as mc"
+                                 [colorScheme]="mc.colorScheme"
+                                 [columnConfiguration]="attributeStatistics.attribute_information"
+                                 [data]="coverage" [limit]="null"></app-chart-frequency>
+        </div>
+
         <div style="display: flex; flex-direction: row; gap: 0.5rem;">
 
-            <div *ngIf="!hasSynthetic" class="box" style="flex-grow: 1; flex-basis: 50%;">
+            <div *ngIf="!hasSynthetic && !freeTextMode" class="box" style="flex-grow: 1; flex-basis: 50%;">
 
                 <div class="box-name">
                     Additional Metrics
@@ -155,30 +149,30 @@
                 </app-data-inspection-metric-table>
             </div>
 
-            <div *ngIf="hasSynthetic" class="box" style="height: 100%; flex-shrink: 1; flex-basis: 50%;">
+            <div *ngIf="hasSynthetic" class="box" style="height: 100%; flex: 1 1 0; min-width: 0;">
                 <div class="box-name">
                     Original Values
                 </div>
 
                 <app-data-table sourceDataset="VALIDATION" [hideHoldOutSplit]="true"
-                                [columnIndex]="attributeStatistics.attribute_information.index"></app-data-table>
+                                [columnIndex]="attributeStatistics.attribute_information.index" [wrapTextCells]="freeTextMode || isTextAttribute()"></app-data-table>
             </div>
 
-            <div class="box" style="height: 100%; flex-shrink: 1; flex-basis: 50%;">
+            <div class="box" style="height: 100%; flex: 1 1 0; min-width: 0;">
 
                 <div class="box-name">
                     {{ hasSynthetic ? datasetDisplayName : originalDisplayName }} Values
                 </div>
 
                 <app-data-table [sourceDataset]="sourceDataset" [sourceProcess]="sourceProcess"
-                                [columnIndex]="attributeStatistics.attribute_information.index"></app-data-table>
+                                [columnIndex]="attributeStatistics.attribute_information.index" [wrapTextCells]="freeTextMode || isTextAttribute()"></app-data-table>
             </div>
 
         </div>
 
         <ng-container *ngIf="hasSynthetic">
 
-            <div class="box">
+            <div class="box" *ngIf="!freeTextMode || hasAdditionalMetrics">
                 <div class="box-name">
                     Additional Metrics
                 </div>

@@ -14,7 +14,8 @@ import {
 } from "rxjs";
 import { SortDirection } from "src/app/shared/model/metric-table-data";
 import { StatisticsSortType } from "src/app/shared/pipes/statistics-sorter.pipe";
-import { StatisticsResponse } from "../../model/statistics";
+import { AttributeStatistics, StatisticsResponse } from "../../model/statistics";
+import { DataType } from "../../model/data-type";
 import { ErrorHandlingService } from "../../services/error-handling.service";
 import { StatisticsService } from "../../services/statistics.service";
 
@@ -31,6 +32,7 @@ export class DataInspectionComponent implements OnInit, OnDestroy {
     @Input() public lazy: boolean = false;
     @Input() public mainData: 'real' | 'synthetic' = 'real';
     @Input() public processingSteps: string[] = [];
+    @Input() public hideTextAttributes = false;
 
     protected readonly ProcessStatus = ProcessStatus;
 
@@ -40,6 +42,12 @@ export class DataInspectionComponent implements OnInit, OnDestroy {
 
     protected startedCalculation: boolean = false;
     protected statistics$: Observable<StatisticsResponse | null>;
+
+    protected resemblanceAttributes(attributes: AttributeStatistics[]): AttributeStatistics[] {
+        return this.hideTextAttributes
+            ? attributes.filter(attribute => attribute.attribute_information.type !== DataType.TEXT)
+            : attributes;
+    }
 
     private statisticsSubject = new Subject<StatisticsResponse>();
 

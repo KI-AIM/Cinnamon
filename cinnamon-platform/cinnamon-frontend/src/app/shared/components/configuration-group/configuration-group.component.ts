@@ -212,7 +212,7 @@ export class ConfigurationGroupComponent implements AfterViewInit, OnChanges {
 
         let configGroup;
         if (this.fromGroupName) {
-            configGroup = configuration[this.fromGroupName];
+            configGroup = configuration[this.fromGroupName] ?? {};
         } else {
             configGroup = configuration;
         }

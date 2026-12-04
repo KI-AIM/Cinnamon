@@ -43,15 +43,15 @@ export class MetricSorterPipe implements PipeTransform {
 
     private getColorIndex(data: StatisticsValueTypes): number {
         if (data instanceof StatisticsValues) {
-            return data.difference.color_index;
+            return data.difference?.color_index ?? 0;
         } else {
-            return Math.max(data.values.real.color_index, data.values.synthetic.color_index);
+            return Math.max(data.values.real?.color_index ?? 0, data.values.synthetic?.color_index ?? 0);
         }
     }
 
     private getDifference(data: StatisticsValueTypes, which: 'absolute' | 'percentage'): number  {
         if (data instanceof StatisticsValues) {
-            return data.difference[which];
+            return data.difference?.[which] ?? 0;
         } else {
             return 0;
         }

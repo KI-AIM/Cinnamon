@@ -28,6 +28,8 @@ export class DataInspectionMetricTableComponent implements OnInit {
      * Name of the protected dataset.
      */
     @Input() public datasetDisplayName!: string;
+    @Input() public referenceDisplayName = 'Original';
+    @Input() public freeTextComparison = false;
 
     /**
      * Which data should be shown if the {@link #tableType} is {@link MetricTableType#SINGLE}
@@ -99,20 +101,6 @@ export class DataInspectionMetricTableComponent implements OnInit {
     }
 
     /**
-     * Gets the color index for the given metric.
-     *
-     * @param data The metric data.
-     * @protected
-     */
-    protected getColorIndex(data: StatisticsValueTypes): number {
-        if (data instanceof StatisticsValues) {
-            return data.difference.color_index;
-        } else {
-            return Math.max(data.values.real.color_index, data.values.synthetic.color_index);
-        }
-    }
-
-    /**
      * Gets the absolute or proportional difference of the give metric.
      *
      * @param data The metric data.
@@ -121,10 +109,26 @@ export class DataInspectionMetricTableComponent implements OnInit {
      */
     protected getDifference(data: StatisticsValueTypes, which: 'absolute' | 'percentage'): number | string  {
         if (data instanceof StatisticsValues) {
-            return data.difference[which];
+            return data.difference?.[which] ?? "N/A";
         } else {
             return "N/A";
         }
+    }
+
+    protected formatComparisonValue(metric: StatisticsValueTypes, column: 'real' | 'synthetic' | 'absolute' | 'percentage'): string {
+        const absoluteOrPercent = column === 'absolute' || column === 'percentage';
+        const value = absoluteOrPercent ? this.getDifference(metric, column) : this.getValue(metric.values, column);
+        if (this.freeTextComparison) {
+            return this.statisticsService.formatNumber(value, {
+                maximumFractionDigits: column === 'percentage' ? 2 : 3,
+                min: column === 'percentage' ? undefined : 3,
+                unit: column === 'percentage' ? '%' : column === 'absolute' && metric.unit === '%' ? 'pp' : metric.unit,
+                unitSpace: true,
+            });
+        }
+        const dataType = this.attributeStatistics.attribute_information.type;
+        return this.statisticsService.formatNumber(value, column === 'absolute' ? {dataType}
+            : column === 'percentage' ? {max: 3, min: 3} : {dataType, max: 3, min: 3});
     }
 
     /**

@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
 
 @Schema(description = "Metadata describing the type of the uploaded data.")
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@JsonPropertyOrder({"fileType", "csvFileConfiguration", "xlsxFileConfiguration", "fhirFileConfiguration"})
+@JsonPropertyOrder({"fileType", "csvFileConfiguration", "xlsxFileConfiguration", "fhirBundleFileConfiguration"})
 @FileConfigurationSet
 @Getter
 @Setter

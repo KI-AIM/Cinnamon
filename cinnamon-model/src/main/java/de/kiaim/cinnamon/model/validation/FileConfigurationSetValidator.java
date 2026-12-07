@@ -25,7 +25,7 @@ public class FileConfigurationSetValidator implements ConstraintValidator<FileCo
 		return switch (value.getFileType()) {
 			case CSV -> validateFileConfiguration(value.getCsvFileConfiguration(), "csvFileConfiguration", context,
 			                                      "CSV file configuration must be set for CSV files!");
-			case FHIR_BUNDLE -> validateFileConfiguration(value.getFhirBundleFileConfiguration(), "fhirFileConfiguration", context,
+			case FHIR_BUNDLE -> validateFileConfiguration(value.getFhirBundleFileConfiguration(), "fhirBundleFileConfiguration", context,
 			                                              "FHIR file configuration must be set for FHIR bundles!");
 			case FHIR_NDJSON -> true;
 			case XLSX -> validateFileConfiguration(value.getXlsxFileConfiguration(), "xlsxFileConfiguration", context,

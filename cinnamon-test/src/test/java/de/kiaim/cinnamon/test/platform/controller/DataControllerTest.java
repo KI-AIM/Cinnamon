@@ -947,8 +947,7 @@ class DataControllerTest extends ControllerTest {
 		       .andExpect(status().isOk())
 		       .andExpect(content().json(
 				       "{data: [[42,true],[24,false],[null,true]]," +
-				       "transformationErrors: [{index: 2, dataTransformationErrors: [{index: 0, errorType: 'FORMAT_ERROR', rawValue: 'forty two'}]}]}",
-				       false))
+				       "transformationErrors: [{index: 2, dataTransformationErrors: [{index: 0, errorType: 'FORMAT_ERROR', rawValue: 'forty two'}]}]}"))
 		       .andExpect(jsonPath("$.transformationErrors[0].dataTransformationErrors.length()").value(1));
 	}
 

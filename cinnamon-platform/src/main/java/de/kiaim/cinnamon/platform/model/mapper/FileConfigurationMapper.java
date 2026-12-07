@@ -4,6 +4,7 @@ import de.kiaim.cinnamon.model.configuration.data.file.*;
 import de.kiaim.cinnamon.platform.model.entity.*;
 import org.jspecify.annotations.Nullable;
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 import org.mapstruct.MappingConstants;
 
 @Mapper(
@@ -65,5 +66,6 @@ public abstract class FileConfigurationMapper {
 
 	protected abstract XlsxFileConfigurationEntity toEntity(XlsxFileConfiguration configuration);
 
+	@Mapping(target = "derivedDataConfiguration", ignore = true)
 	protected abstract FhirBundleFileConfigurationEntity toEntity(FhirBundleFileConfiguration configuration);
 }

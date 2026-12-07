@@ -9,9 +9,11 @@ import de.kiaim.cinnamon.model.data.DataSet;
 import de.kiaim.cinnamon.platform.config.SerializationConfig;
 import de.kiaim.cinnamon.platform.exception.BadDataConfigurationException;
 import de.kiaim.cinnamon.platform.exception.BadDatasetException;
+import de.kiaim.cinnamon.platform.exception.BadFileConfigurationException;
 import de.kiaim.cinnamon.platform.exception.InternalIOException;
 import de.kiaim.cinnamon.platform.model.DataRowTransformationError;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirFlattener;
+import de.kiaim.cinnamon.platform.helper.fhir.FhirPatientReferences;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirTable;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirTypeMapper;
 import de.kiaim.cinnamon.platform.model.dto.DataConfigurationEstimation;
@@ -20,6 +22,9 @@ import de.kiaim.cinnamon.platform.model.entity.*;
 import de.kiaim.cinnamon.platform.model.enumeration.DatatypeEstimationAlgorithm;
 import de.kiaim.cinnamon.platform.model.TransformationResult;
 import de.kiaim.cinnamon.model.configuration.data.file.FhirBundleFileConfiguration;
+import de.kiaim.cinnamon.model.configuration.data.file.FhirJoinedResource;
+import de.kiaim.cinnamon.model.configuration.data.file.FhirTableLayout;
+import de.kiaim.cinnamon.model.configuration.data.file.FhirWideConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.file.FileConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.file.FileType;
 import org.hl7.fhir.r4.model.Bundle;
@@ -94,6 +99,30 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 		fileConfiguration.setFhirBundleFileConfiguration(fhirFileConfiguration);
 
 		return new FileConfigurationEstimation(fileConfiguration);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * Validates that all resource types joined in the wide layout can be joined to the patient.
+	 */
+	@Override
+	public void validateFileConfiguration(final FileConfigurationEntity fileConfiguration)
+			throws BadFileConfigurationException {
+		final var fhirFileConfiguration = (FhirBundleFileConfigurationEntity) fileConfiguration;
+		final FhirWideConfiguration wideConfiguration = fhirFileConfiguration.getWideConfiguration();
+		if (fhirFileConfiguration.getLayout() != FhirTableLayout.WIDE || wideConfiguration == null) {
+			return;
+		}
+
+		for (final FhirJoinedResource joinedResource : wideConfiguration.getJoinedResources()) {
+			if (!FhirPatientReferences.isSupported(joinedResource.getResourceType())) {
+				throw new BadFileConfigurationException(
+						BadFileConfigurationException.UNSUPPORTED_FHIR_RESOURCE_TYPE,
+						"Resource type '" + joinedResource.getResourceType() + "' cannot be joined to the patient. " +
+						"Supported resource types are: " +
+						String.join(", ", FhirPatientReferences.getSupportedResourceTypes()));
+			}
+		}
 	}
 
 	/**

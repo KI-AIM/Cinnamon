@@ -194,16 +194,20 @@ public class DatabaseService {
 	 * @param project           The project of which the file configuration should be stored.
 	 * @param fileConfiguration The file configuration to be stored.
 	 * @throws BadDataSetIdException            If the dataset is already stored.
+	 * @throws BadFileConfigurationException    If the file configuration cannot be applied.
 	 * @throws InternalIOException              If reading the dataset file failed.
 	 * @throws InternalMissingHandlingException If no processor for the file type of the file could be found.
 	 */
 	@Transactional
 	public void storeFileConfiguration(final ProjectEntity project, final FileConfiguration fileConfiguration)
-			throws BadDataSetIdException, InternalDataSetPersistenceException, InternalIOException,
-					       InternalMissingHandlingException {
+			throws BadDataSetIdException, BadFileConfigurationException, InternalDataSetPersistenceException,
+					       InternalIOException, InternalMissingHandlingException {
+		// Validate before modifying anything, checked exceptions do not roll back the transaction
+		final FileConfigurationEntity entity = fileConfigurationMapper.toEntity(fileConfiguration);
+		dataProcessorService.getDataProcessor(entity.getFileType()).validateFileConfiguration(entity);
+
 		deleteDataSetIfNotConfirmedOrThrow(project.getOriginalData().getDataSet());
 
-		final FileConfigurationEntity entity = fileConfigurationMapper.toEntity(fileConfiguration);
 		project.getOriginalData().getFile().setFileConfiguration(entity);
 		updateFileEntity(project);
 
@@ -331,6 +335,7 @@ public class DatabaseService {
 	 * @return The estimation result.
 	 * @throws BadDataSetIdException            If the project does not have a data set.
 	 * @throws BadFileException                 If the file could not be processed.
+	 * @throws BadFileConfigurationException    If the estimated file configuration cannot be applied.
 	 * @throws BadStateException                If no file is available for the project.
 	 * @throws InternalIOException              If an internal I/O error occurred.
 	 * @throws InternalMissingHandlingException If no processor for the file type of the file could be found.
@@ -338,8 +343,8 @@ public class DatabaseService {
 	@Transactional
 	public FileConfigurationEstimation estimateAndStoreFileConfiguration(
 			final ProjectEntity project
-	) throws BadDataSetIdException, BadFileException, BadStateException, InternalDataSetPersistenceException,
-			         InternalIOException, InternalMissingHandlingException {
+	) throws BadDataSetIdException, BadFileException, BadFileConfigurationException, BadStateException,
+			         InternalDataSetPersistenceException, InternalIOException, InternalMissingHandlingException {
 		final FileEntity file = project.getOriginalData().getFile();
 
 		if (file.getFile() == null) {

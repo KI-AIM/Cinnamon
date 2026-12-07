@@ -4,6 +4,7 @@ import de.kiaim.cinnamon.model.configuration.data.attributes.DataConfiguration;
 import de.kiaim.cinnamon.model.data.DataSet;
 import de.kiaim.cinnamon.platform.exception.BadDataConfigurationException;
 import de.kiaim.cinnamon.platform.exception.BadDatasetException;
+import de.kiaim.cinnamon.platform.exception.BadFileConfigurationException;
 import de.kiaim.cinnamon.platform.exception.InternalIOException;
 import de.kiaim.cinnamon.platform.model.dto.DataConfigurationEstimation;
 import de.kiaim.cinnamon.platform.model.dto.FileConfigurationEstimation;
@@ -47,6 +48,18 @@ public interface DataProcessor {
 	FileConfigurationEstimation estimateFileConfiguration(LobWrapperEntity data,
 	                                                      FileCompatibilityEntity fileCompatibility)
 			throws InternalIOException;
+
+	/**
+	 * Validates that the given file configuration can be applied, independent of a file.
+	 * Called before the file configuration is stored.
+	 * Constraints that only depend on the configuration itself are validated by Bean Validation beforehand.
+	 *
+	 * @param fileConfiguration The file configuration to be validated.
+	 * @throws BadFileConfigurationException If the configuration cannot be applied.
+	 */
+	default void validateFileConfiguration(FileConfigurationEntity fileConfiguration)
+			throws BadFileConfigurationException {
+	}
 
 	/**
 	 * Validates that the given file and data configuration are compatible.

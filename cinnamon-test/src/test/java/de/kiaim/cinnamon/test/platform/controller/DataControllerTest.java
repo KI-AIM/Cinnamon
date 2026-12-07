@@ -396,6 +396,24 @@ class DataControllerTest extends ControllerTest {
 	}
 
 	@Test
+	void postFileConfigurationWideFhirBundleUnsupportedResourceType() throws Exception {
+		FileConfiguration fileConfiguration = new FileConfiguration();
+		fileConfiguration.setFileType(FileType.FHIR_BUNDLE);
+		fileConfiguration.setFhirBundleFileConfiguration(new FhirBundleFileConfiguration(new FhirWideConfiguration(
+				new ArrayList<>(List.of(new FhirJoinedResource("Observation", 5),
+				                        new FhirJoinedResource("Practitioner", 1))))));
+
+		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data/file/configuration")
+				                .param("fileConfiguration",
+				                       objectMapper.writeValueAsString(fileConfiguration)))
+		       .andExpect(status().isBadRequest())
+		       .andExpect(errorCode("PLATFORM_1_22_1"));
+
+		assertNull(getTestProject().getOriginalData().getFile().getFileConfiguration(),
+		           "The rejected file configuration must not be stored");
+	}
+
+	@Test
 	void postFileConfigurationOtherInvalidFileConfiguration() throws Exception {
 		FileConfiguration fileConfiguration = FileConfigurationTestHelper.generateFileConfiguration();
 		fileConfiguration.setFhirBundleFileConfiguration(new FhirBundleFileConfiguration());

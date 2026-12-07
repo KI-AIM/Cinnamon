@@ -223,8 +223,8 @@
             </ul>
             <p>
                 The support for FHIR bundles is still in development and has some limitations.
-                Currently, only one resource contained in the bundle can be imported and anonymized at a time.
-                If the bundle contains multiple resources, each one must be anonymized in a separate project.
+                Either the resources of a single type are imported, or the patients together with selected resource
+                types referencing them.
                 Furthermore, the column names correspond to the values' FHIR path and cannot be changed.
             </p>
 
@@ -344,24 +344,90 @@
 
             <div class="config-input-row">
                 <div class="config-input-row-label">
-                    Select which ressource from the FHIR bundle should be imported:
+                    Select how the resources of the FHIR bundle should be arranged into a table:
                 </div>
                 <mat-form-field class="config-input-row-field">
-                    <mat-label>FHIR Resource Type</mat-label>
+                    <mat-label>Table Layout</mat-label>
                     <mat-select [disabled]="pageData.locked.isLocked"
-                                [(ngModel)]="this.fileConfiguration.fhirBundleFileConfiguration!.resourceType" required>
-                        @for (resourceType of fhirResourceTypes; track resourceType) {
-                            <mat-option [value]="resourceType">{{ resourceType }}</mat-option>
-                        }
+                                [(ngModel)]="this.fileConfiguration.fhirBundleFileConfiguration!.layout"
+                                (ngModelChange)="updateFhirWideConfiguration()" required>
+                        <mat-option [value]="FhirTableLayout.SINGLE">One row per resource</mat-option>
+                        <mat-option [value]="FhirTableLayout.WIDE" [disabled]="!isFhirWideLayoutAvailable">
+                            One row per patient
+                        </mat-option>
                     </mat-select>
-                    <mat-error>Resource type must be selected</mat-error>
+                    @if (!isFhirWideLayoutAvailable) {
+                        <mat-hint>One row per patient requires patients and resources referencing them</mat-hint>
+                    }
                 </mat-form-field>
 
                 <div class="config-input-row-info">
-                    <mat-icon class="icon-enabled" (click)="fhirResourceInfo.handleClick($event)">info</mat-icon>
+                    <mat-icon class="icon-enabled" (click)="fhirLayoutInfo.handleClick($event)">info</mat-icon>
+                </div>
+            </div>
+
+            @if (this.fileConfiguration.fhirBundleFileConfiguration!.layout === FhirTableLayout.WIDE) {
+                <div class="workstep-part">
+                    Select which resources should be joined to the patient.
+                    Each joined resource gets its own columns, so keep the maximum per patient as low as possible.
                 </div>
 
-            </div>
+                @for (option of fhirJoinOptions; track option.resourceType) {
+                    <div class="config-input-row">
+                        <div class="fhir-joined-resource-type input-height">
+                            <mat-checkbox [disabled]="pageData.locked.isLocked" color="primary"
+                                          [(ngModel)]="option.selected"
+                                          (ngModelChange)="updateFhirWideConfiguration()">
+                                {{ option.resourceType }}
+                            </mat-checkbox>
+                        </div>
+
+                        <mat-form-field class="config-input-row-field">
+                            <mat-label>Maximum per patient</mat-label>
+                            <input matInput type="number" [min]="1" [max]="FHIR_MAX_COUNT_LIMIT" step="1" required
+                                   [disabled]="pageData.locked.isLocked || !option.selected"
+                                   [(ngModel)]="option.maxCount" (ngModelChange)="updateFhirWideConfiguration()">
+                            <mat-hint>Up to {{ option.maxPerPatient }} per patient in this file</mat-hint>
+                            <mat-error>Must be between 1 and {{ FHIR_MAX_COUNT_LIMIT }}</mat-error>
+                        </mat-form-field>
+
+                        <mat-form-field class="config-input-row-field">
+                            <mat-label>Resources to keep</mat-label>
+                            <mat-select [disabled]="pageData.locked.isLocked || !option.selected"
+                                        [(ngModel)]="option.sortPath" (ngModelChange)="updateFhirWideConfiguration()">
+                                <mat-option [value]="null">First ones in the bundle</mat-option>
+                                @for (sortPath of FHIR_SORT_PATHS[option.resourceType] ?? []; track sortPath) {
+                                    <mat-option [value]="sortPath">Most recent by {{ sortPath }}</mat-option>
+                                }
+                            </mat-select>
+                        </mat-form-field>
+                    </div>
+                }
+
+                @if (!hasFhirJoinedResources) {
+                    <div class="cinnamon-error">Select at least one resource type to join.</div>
+                }
+            } @else {
+                <div class="config-input-row">
+                    <div class="config-input-row-label">
+                        Select which ressource from the FHIR bundle should be imported:
+                    </div>
+                    <mat-form-field class="config-input-row-field">
+                        <mat-label>FHIR Resource Type</mat-label>
+                        <mat-select [disabled]="pageData.locked.isLocked"
+                                    [(ngModel)]="this.fileConfiguration.fhirBundleFileConfiguration!.resourceType" required>
+                            @for (resourceType of fhirResourceTypes; track resourceType) {
+                                <mat-option [value]="resourceType">{{ resourceType }}</mat-option>
+                            }
+                        </mat-select>
+                        <mat-error>Resource type must be selected</mat-error>
+                    </mat-form-field>
+
+                    <div class="config-input-row-info">
+                        <mat-icon class="icon-enabled" (click)="fhirResourceInfo.handleClick($event)">info</mat-icon>
+                    </div>
+                </div>
+            }
         }
     </ng-template>
 
@@ -499,15 +565,63 @@
         </info-options>
     </app-information-dialog>
 
-    <app-information-dialog #fhirResourceInfo title="Header Row">
+    <app-information-dialog #fhirResourceInfo title="FHIR Resource Type">
         <info-explanation>
             <p>
                 Select the resource type you want to anonymize.
-                In one project, only a single resource type contained in the bundle can be anonymized.
+                With one row per resource, only a single resource type contained in the bundle can be anonymized.
                 The protected dataset will only contain data of this resource.
-                If you want to anonymize multiple resource types, create one project for each of them.
+                To anonymize patients together with their resources, use one row per patient instead.
             </p>
         </info-explanation>
+    </app-information-dialog>
+
+    <app-information-dialog #fhirLayoutInfo title="Table Layout">
+        <info-explanation>
+            <p>
+                Determines how the resources of the FHIR bundle are arranged into the table that is anonymized.
+            </p>
+            <p>
+                With one row per patient, the resources of the selected types are joined to the patient they
+                reference. Each resource gets its own group of columns, e.g. <i>Observation[0].status</i> and
+                <i>Observation[1].status</i> for the first two observations of a patient.
+                The IDs of the resources and all references are not imported, as the row already links the resources.
+                When exporting, new IDs are created and the resources reference their patient again.
+                Resources that do not reference a patient of the bundle are skipped.
+            </p>
+            <p>
+                If a patient has more resources of a type than the maximum, the remaining ones are skipped.
+                You can either keep the first ones in the bundle or the most recent ones based on a date.
+            </p>
+        </info-explanation>
+        <info-options>
+            <table class="table">
+                <thead>
+                <tr>
+                    <th>Layout</th>
+                    <th>Description</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr>
+                    <td [class.current-type]="fileConfiguration.fhirBundleFileConfiguration?.layout === FhirTableLayout.SINGLE">
+                        One row per resource
+                    </td>
+                    <td>Imports all resources of a single type, e.g. all observations.</td>
+                </tr>
+                <tr>
+                    <td [class.current-type]="fileConfiguration.fhirBundleFileConfiguration?.layout === FhirTableLayout.WIDE">
+                        One row per patient
+                    </td>
+                    <td>
+                        Imports the patients together with their resources.
+                        Supported resource types: AllergyIntolerance, Condition, DiagnosticReport, Encounter,
+                        Immunization, MedicationRequest, Observation and Procedure.
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </info-options>
     </app-information-dialog>
 
     <app-information-dialog #dataSourcesInfo title="Data Sources">

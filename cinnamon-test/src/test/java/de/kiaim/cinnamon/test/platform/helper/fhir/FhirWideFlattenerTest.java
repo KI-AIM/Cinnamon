@@ -338,6 +338,24 @@ public class FhirWideFlattenerTest {
 		assertFalse(flattener.isValidSortPath("NoResource", "effectiveDateTime"));
 	}
 
+	@Test
+	public void sortPathsOfferedByTheFrontendAreValid() {
+		// Must match FHIR_SORT_PATHS in upload-file.component.ts
+		final Map<String, List<String>> sortPaths = Map.of(
+				"AllergyIntolerance", List.of("recordedDate", "onsetDateTime", "lastOccurrence"),
+				"Condition", List.of("recordedDate", "onsetDateTime", "abatementDateTime"),
+				"DiagnosticReport", List.of("effectiveDateTime", "issued"),
+				"Encounter", List.of("period.start", "period.end"),
+				"Immunization", List.of("occurrenceDateTime", "recorded"),
+				"MedicationRequest", List.of("authoredOn"),
+				"Observation", List.of("effectiveDateTime", "issued"),
+				"Procedure", List.of("performedDateTime", "performedPeriod.start"));
+
+		assertEquals(FhirPatientReferences.getSupportedResourceTypes(), sortPaths.keySet());
+		sortPaths.forEach((resourceType, paths) -> paths.forEach(
+				path -> assertTrue(flattener.isValidSortPath(resourceType, path), resourceType + "." + path)));
+	}
+
 	private FhirWideTable flattenWideFixture(final FhirJoinedResource... joinedResources) throws IOException {
 		return flattener.flattenWide(entries(ResourceHelper.loadFhirBundleWideAsString()),
 		                             configuration(joinedResources));

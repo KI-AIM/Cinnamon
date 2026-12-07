@@ -12,6 +12,12 @@ import { DataConfigurationEstimation } from "@shared/model/data-configuration";
 import {
     DataSourceConfiguration,
     DataSourceType,
+    FHIR_ANCHOR_RESOURCE_TYPE,
+    FHIR_MAX_COUNT_LIMIT,
+    FhirBundleFileConfiguration,
+    FhirJoinedResource,
+    FhirTableLayout,
+    FhirWideConfiguration,
     FileConfiguration,
     FileConfigurationEstimation,
     FileType
@@ -27,6 +33,38 @@ import { LoadingService } from "@shared/services/loading.service";
 import { StatusService } from "@shared/services/status.service";
 import { combineLatest, Observable, switchMap, take, tap } from "rxjs";
 
+/**
+ * UI state of a resource type that can be joined to the patient in the wide layout of FHIR bundles.
+ */
+interface FhirJoinOption {
+    resourceType: string;
+    /**
+     * If the resource type is joined.
+     */
+    selected: boolean;
+    maxCount: number;
+    sortPath: string | null;
+    /**
+     * Maximum number of resources of this type referencing a single patient in the uploaded bundle.
+     */
+    maxPerPatient: number;
+}
+
+/**
+ * Date elements offered for sorting the joined resources, by resource type.
+ * The first one is the default.
+ */
+const FHIR_SORT_PATHS: Record<string, string[]> = {
+    AllergyIntolerance: ["recordedDate", "onsetDateTime", "lastOccurrence"],
+    Condition: ["recordedDate", "onsetDateTime", "abatementDateTime"],
+    DiagnosticReport: ["effectiveDateTime", "issued"],
+    Encounter: ["period.start", "period.end"],
+    Immunization: ["occurrenceDateTime", "recorded"],
+    MedicationRequest: ["authoredOn"],
+    Observation: ["effectiveDateTime", "issued"],
+    Procedure: ["performedDateTime", "performedPeriod.start"],
+};
+
 @Component({
     selector: "app-upload-file",
     templateUrl: "./upload-file.component.html",
@@ -36,6 +74,9 @@ import { combineLatest, Observable, switchMap, take, tap } from "rxjs";
 })
 export class UploadFileComponent implements OnInit, OnDestroy {
     protected readonly FileType = FileType;
+    protected readonly FhirTableLayout = FhirTableLayout;
+    protected readonly FHIR_MAX_COUNT_LIMIT = FHIR_MAX_COUNT_LIMIT;
+    protected readonly FHIR_SORT_PATHS = FHIR_SORT_PATHS;
     protected readonly Mode = Mode;
     protected readonly Steps = Steps;
 
@@ -47,6 +88,8 @@ export class UploadFileComponent implements OnInit, OnDestroy {
     protected dataFile: File | null = null;
     public fileConfiguration: FileConfiguration;
     protected fhirResourceTypes: string[] = [];
+    protected fhirMaxResourcesPerPatient: Record<string, number> = {};
+    protected fhirJoinOptions: FhirJoinOption[] = [];
     protected loadingEstimation: boolean = false;
 
     protected pageData$: Observable<{
@@ -135,8 +178,79 @@ export class UploadFileComponent implements OnInit, OnDestroy {
                 if (data.fileInfo.fhirResourceTypes != null) {
                     this.fhirResourceTypes = data.fileInfo.fhirResourceTypes;
                 }
+                this.fhirMaxResourcesPerPatient = data.fileInfo.fhirMaxResourcesPerPatient ?? {};
+                this.initFhirJoinOptions();
             }),
         );
+    }
+
+    /**
+     * Checks if the wide layout can be used for the current FHIR bundle,
+     * i.e. it contains patients and resources that can be joined to them.
+     * @protected
+     */
+    protected get isFhirWideLayoutAvailable(): boolean {
+        return this.fhirResourceTypes.includes(FHIR_ANCHOR_RESOURCE_TYPE) && this.fhirJoinOptions.length > 0;
+    }
+
+    /**
+     * Checks if at least one resource type is joined in the wide layout.
+     * @protected
+     */
+    protected get hasFhirJoinedResources(): boolean {
+        return this.fhirJoinOptions.some(option => option.selected);
+    }
+
+    /**
+     * Creates the options for the resource types that can be joined to the patient.
+     * Keeps the settings of the current file configuration and of the previous options.
+     * Unconfigured types default to the maximum number of resources per patient in the bundle
+     * and to the first offered sort path.
+     * @private
+     */
+    private initFhirJoinOptions(): void {
+        const joinedResources = this.fileConfiguration.fhirBundleFileConfiguration?.wideConfiguration?.joinedResources ?? [];
+        const resourceTypes = new Set([
+            ...Object.keys(this.fhirMaxResourcesPerPatient),
+            ...joinedResources.map(joined => joined.resourceType),
+        ]);
+
+        this.fhirJoinOptions = [...resourceTypes].sort().map(resourceType => {
+            const maxPerPatient = this.fhirMaxResourcesPerPatient[resourceType] ?? 0;
+            const joined = joinedResources.find(joined => joined.resourceType === resourceType);
+            if (joined != null) {
+                return {resourceType, selected: true, maxCount: joined.maxCount, sortPath: joined.sortPath, maxPerPatient};
+            }
+
+            const previous = this.fhirJoinOptions.find(option => option.resourceType === resourceType);
+            if (previous != null) {
+                return {...previous, selected: false, maxPerPatient};
+            }
+
+            return {
+                resourceType,
+                selected: false,
+                maxCount: Math.min(Math.max(maxPerPatient, 1), FHIR_MAX_COUNT_LIMIT),
+                sortPath: FHIR_SORT_PATHS[resourceType]?.[0] ?? null,
+                maxPerPatient,
+            };
+        });
+    }
+
+    /**
+     * Writes the selected join options into the file configuration.
+     * @protected
+     */
+    protected updateFhirWideConfiguration(): void {
+        const fhirConfiguration = this.fileConfiguration.fhirBundleFileConfiguration;
+        if (fhirConfiguration == null) {
+            return;
+        }
+
+        fhirConfiguration.wideConfiguration = new FhirWideConfiguration(
+            this.fhirJoinOptions
+                .filter(option => option.selected)
+                .map(option => new FhirJoinedResource(option.resourceType, option.maxCount, option.sortPath)));
     }
 
     /**
@@ -168,12 +282,39 @@ export class UploadFileComponent implements OnInit, OnDestroy {
      */
     protected isFileConfigurationInvalid(): boolean {
         if (this.fileConfiguration.fileType === FileType.FHIR_BUNDLE) {
-            if (this.fileConfiguration.fhirBundleFileConfiguration == null || this.fileConfiguration.fhirBundleFileConfiguration.resourceType == null) {
+            const fhirConfiguration = this.fileConfiguration.fhirBundleFileConfiguration;
+            if (fhirConfiguration == null) {
                 return true;
             }
+
+            if (fhirConfiguration.layout === FhirTableLayout.WIDE) {
+                const joinedResources = fhirConfiguration.wideConfiguration?.joinedResources ?? [];
+                return joinedResources.length === 0 || joinedResources.some(joined =>
+                    !Number.isInteger(joined.maxCount) || joined.maxCount < 1 || joined.maxCount > FHIR_MAX_COUNT_LIMIT);
+            }
+
+            return !fhirConfiguration.resourceType;
         }
 
         return false;
+    }
+
+    /**
+     * Creates the file configuration sent to the backend.
+     * Only the settings of the selected FHIR layout are included.
+     * @private
+     */
+    private getFileConfigurationToUpload(): FileConfiguration {
+        const fhirConfiguration = this.fileConfiguration.fhirBundleFileConfiguration;
+        if (fhirConfiguration == null) {
+            return this.fileConfiguration;
+        }
+
+        const cleaned = fhirConfiguration.layout === FhirTableLayout.WIDE
+            ? new FhirBundleFileConfiguration(null, FhirTableLayout.WIDE, fhirConfiguration.wideConfiguration)
+            : new FhirBundleFileConfiguration(fhirConfiguration.resourceType, FhirTableLayout.SINGLE, null);
+        return new FileConfiguration(this.fileConfiguration.fileType, this.fileConfiguration.csvFileConfiguration,
+            this.fileConfiguration.xlsxFileConfiguration, cleaned);
     }
 
     /**
@@ -350,7 +491,7 @@ export class UploadFileComponent implements OnInit, OnDestroy {
     protected uploadFile() {
         this.loadingService.setLoadingStatus(true);
 
-        this.fileService.uploadFileConfiguration(this.fileConfiguration).subscribe({
+        this.fileService.uploadFileConfiguration(this.getFileConfigurationToUpload()).subscribe({
             next: () => {
                 this.fileService.invalidateCache();
                 if (this.configurationFile == null) {
@@ -423,6 +564,7 @@ export class UploadFileComponent implements OnInit, OnDestroy {
 
     private handleFileConfigurationEstimation(value: FileConfigurationEstimation, openDialog: boolean) {
         this.fileConfiguration = value.estimation;
+        this.initFhirJoinOptions();
 
         this.loadingEstimation = false;
 

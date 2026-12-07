@@ -184,6 +184,35 @@ public class FhirWideFlattenerTest {
 	}
 
 	@Test
+	public void countMaxResourcesPerPatient() throws IOException {
+		final Map<String, Integer> counts = flattener.countMaxResourcesPerPatient(
+				entries(ResourceHelper.loadFhirBundleWideAsString()));
+
+		// p1 has three observations, the orphaned observations are not counted
+		assertEquals(Map.of("AllergyIntolerance", 1, "Condition", 1, "Encounter", 1, "Observation", 3), counts);
+		assertEquals(List.of("AllergyIntolerance", "Condition", "Encounter", "Observation"),
+		             List.copyOf(counts.keySet()), "Sorted by resource type");
+	}
+
+	@Test
+	public void countMaxResourcesPerPatientEdgeCases() {
+		final var orphansOnly = """
+				{"resourceType":"Bundle","type":"collection","entry":[
+				  {"resource":{"resourceType":"Patient","id":"p1"}},
+				  {"resource":{"resourceType":"Practitioner","id":"pr1"}},
+				  {"resource":{"resourceType":"Condition","id":"c1","subject":{"reference":"Patient/other"}}}
+				]}""";
+		assertEquals(Map.of("Condition", 0), flattener.countMaxResourcesPerPatient(entries(orphansOnly)),
+		             "Unsupported types are skipped, types with only orphans have a count of 0");
+
+		final var withoutPatients = """
+				{"resourceType":"Bundle","type":"collection","entry":[
+				  {"resource":{"resourceType":"Condition","id":"c1","subject":{"reference":"Patient/p1"}}}
+				]}""";
+		assertEquals(Map.of(), flattener.countMaxResourcesPerPatient(entries(withoutPatients)));
+	}
+
+	@Test
 	public void bundleWithoutPatients() {
 		final var bundle = """
 				{"resourceType":"Bundle","type":"collection","entry":[

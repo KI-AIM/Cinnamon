@@ -29,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -143,24 +144,9 @@ public class FhirFlattener {
 	 * @return The table and statistics about skipped resources.
 	 */
 	public FhirWideTable flattenWide(final List<FhirBundleEntry> entries, final FhirWideConfiguration configuration) {
-		// Index the patients by all keys a reference can use
-		final List<Resource> patients = new ArrayList<>();
-		final Map<String, Integer> patientIndices = new HashMap<>();
-		for (final FhirBundleEntry entry : entries) {
-			final Resource resource = entry.resource();
-			if (!PATIENT.equals(resource.fhirType())) {
-				continue;
-			}
-
-			final int patientIndex = patients.size();
-			patients.add(resource);
-			if (resource.getIdElement().hasIdPart()) {
-				addPatientKey(patientIndices, PATIENT + "/" + resource.getIdElement().getIdPart(), patientIndex);
-			}
-			if (entry.fullUrl() != null) {
-				addPatientKey(patientIndices, entry.fullUrl(), patientIndex);
-			}
-		}
+		final PatientIndex index = indexPatients(entries);
+		final List<Resource> patients = index.patients();
+		final Map<String, Integer> patientIndices = index.indices();
 
 		// Group the joined resources by patient and type
 		final List<FhirJoinedResource> joinedResources = configuration.getJoinedResources();
@@ -237,6 +223,43 @@ public class FhirFlattener {
 		}
 
 		return new FhirWideTable(toTable(columns, rowValues), Map.copyOf(orphans), Map.copyOf(truncated));
+	}
+
+	/**
+	 * Counts for each resource type that can be joined to the patient, see {@link FhirPatientReferences},
+	 * the maximum number of resources referencing a single patient of the bundle.
+	 * The counts help to choose the maximum count of the joined resources in the wide layout.
+	 * Resources that do not reference a patient of the bundle are not counted,
+	 * so a type only containing such resources has a count of 0.
+	 *
+	 * @param entries The entries of the bundle.
+	 * @return The maximum counts by resource type, sorted by resource type.
+	 * Contains only supported types present in the bundle, empty if the bundle does not contain patients.
+	 */
+	public Map<String, Integer> countMaxResourcesPerPatient(final List<FhirBundleEntry> entries) {
+		final PatientIndex index = indexPatients(entries);
+		if (index.patients().isEmpty()) {
+			return Map.of();
+		}
+
+		final Map<String, Map<Integer, Integer>> countsByType = new TreeMap<>();
+		for (final FhirBundleEntry entry : entries) {
+			final Resource resource = entry.resource();
+			final String resourceType = resource.fhirType();
+			if (!FhirPatientReferences.isSupported(resourceType)) {
+				continue;
+			}
+
+			final Map<Integer, Integer> counts = countsByType.computeIfAbsent(resourceType, type -> new HashMap<>());
+			FhirPatientReferences.getReference(resource)
+			                     .map(reference -> resolvePatient(reference, index.indices()))
+			                     .ifPresent(patientIndex -> counts.merge(patientIndex, 1, Integer::sum));
+		}
+
+		final Map<String, Integer> maxCounts = new LinkedHashMap<>();
+		countsByType.forEach((type, counts) -> maxCounts.put(
+				type, counts.values().stream().mapToInt(Integer::intValue).max().orElse(0)));
+		return maxCounts;
 	}
 
 	/**
@@ -416,6 +439,34 @@ public class FhirFlattener {
 				values.put(childPath, text);
 			}
 		}
+	}
+
+	/**
+	 * Collects the patients of the bundle and indexes them by all keys a reference can use:
+	 * {@code Patient/<id>} and the full URL of the entry.
+	 *
+	 * @param entries The entries of the bundle.
+	 * @return The patients in the order of the bundle and their indices by key.
+	 */
+	private static PatientIndex indexPatients(final List<FhirBundleEntry> entries) {
+		final List<Resource> patients = new ArrayList<>();
+		final Map<String, Integer> patientIndices = new HashMap<>();
+		for (final FhirBundleEntry entry : entries) {
+			final Resource resource = entry.resource();
+			if (!PATIENT.equals(resource.fhirType())) {
+				continue;
+			}
+
+			final int patientIndex = patients.size();
+			patients.add(resource);
+			if (resource.getIdElement().hasIdPart()) {
+				addPatientKey(patientIndices, PATIENT + "/" + resource.getIdElement().getIdPart(), patientIndex);
+			}
+			if (entry.fullUrl() != null) {
+				addPatientKey(patientIndices, entry.fullUrl(), patientIndex);
+			}
+		}
+		return new PatientIndex(patients, patientIndices);
 	}
 
 	/**
@@ -698,6 +749,15 @@ public class FhirFlattener {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * The patients of a bundle and the keys they can be referenced by.
+	 *
+	 * @param patients The patients in the order of the bundle.
+	 * @param indices  The index of the patient in {@code patients} by reference key.
+	 */
+	private record PatientIndex(List<Resource> patients, Map<String, Integer> indices) {
 	}
 
 	/**

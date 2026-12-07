@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Map;
 import java.util.Set;
 
 @Schema(description = "General information about a file.")
@@ -41,6 +42,18 @@ public class FileInformation {
 	        example = "[Patient, Observation]")
 	@Nullable
 	private Set<String> fhirResourceTypes;
+
+	/**
+	 * For each resource type of the FHIR bundle that can be joined to the patient in the wide layout,
+	 * the maximum number of resources referencing a single patient.
+	 * Null if the file is not a FHIR bundle.
+	 */
+	@Schema(description = "For each resource type of the FHIR bundle that can be joined to the patient, " +
+	                      "the maximum number of resources referencing a single patient. " +
+	                      "Null if the file is not a FHIR bundle.",
+	        example = "{\"Condition\": 1, \"Observation\": 3}")
+	@Nullable
+	private Map<String, Integer> fhirMaxResourcesPerPatient;
 
 	@Schema(description = "Number of attributes in the file.", example = "CSV")
 	private int numberOfAttributes;

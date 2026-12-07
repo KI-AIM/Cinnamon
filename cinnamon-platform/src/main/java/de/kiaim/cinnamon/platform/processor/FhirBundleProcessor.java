@@ -74,17 +74,28 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 		return FileType.FHIR_BUNDLE;
 	}
 
+	/**
+	 * {@inheritDoc}
+	 * Also stores the contained resource types and the maximum number of resources per patient,
+	 * see {@link FhirFlattener#countMaxResourcesPerPatient}.
+	 */
 	@Override
 	public void checkFileCompatibility(final LobWrapperEntity data, final FileCompatibilityEntity fileCompatibility) {
-		final Set<String> resourceTypes;
+		final List<FhirBundleEntry> entries;
 		try {
-			resourceTypes = getRessourceTypes(data.getLobString());
+			entries = parseBundleEntries(data.getLobString());
 		} catch (final Exception ignored) {
 			return;
 		}
 
+		final Set<String> resourceTypes = new LinkedHashSet<>();
+		for (final FhirBundleEntry entry : entries) {
+			resourceTypes.add(entry.resource().fhirType());
+		}
+
 		fileCompatibility.getCompatibleFileTypes().add(FileType.FHIR_BUNDLE);
 		fileCompatibility.setFhirResourceTypes(resourceTypes);
+		fileCompatibility.setFhirMaxResourcesPerPatient(fhirFlattener.countMaxResourcesPerPatient(entries));
 	}
 
 	@Override

@@ -462,6 +462,7 @@ public class DatabaseService {
 
 		if (file.getCompatibility() != null) {
 			fileInformation.setFhirResourceTypes(file.getCompatibility().getFhirResourceTypes());
+			fileInformation.setFhirMaxResourcesPerPatient(file.getCompatibility().getFhirMaxResourcesPerPatient());
 		}
 
 		if (file.getDataSourceConfiguration() != null) {

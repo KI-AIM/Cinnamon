@@ -12,6 +12,7 @@ import org.hibernate.annotations.Type;
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -41,5 +42,15 @@ public class FileCompatibilityEntity {
     @Column(columnDefinition = "json")
     @Nullable
     private Set<String> fhirResourceTypes = null;
+
+    /**
+     * For each resource type of the FHIR bundle that can be joined to the patient,
+     * the maximum number of resources referencing a single patient.
+     * Only relevant for files of type {@link de.kiaim.cinnamon.model.configuration.data.file.FileType#FHIR_BUNDLE}.
+     */
+    @Type(JsonType.class)
+    @Column(columnDefinition = "json")
+    @Nullable
+    private Map<String, Integer> fhirMaxResourcesPerPatient = null;
 
 }

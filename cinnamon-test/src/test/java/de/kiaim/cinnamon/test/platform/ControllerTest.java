@@ -186,7 +186,7 @@ public class ControllerTest extends DatabaseTest {
 		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data/file")
 				                .file(file))
 		       .andExpect(status().isOk())
-		       .andExpect(content().json("{name: 'file.json', type: null, fhirResourceTypes: ['Patient', 'Observation'], numberOfAttributes: 0}"));
+		       .andExpect(content().json("{name: 'file.json', type: null, fhirResourceTypes: ['Patient', 'Observation'], fhirMaxResourcesPerPatient: {Observation: 20}, numberOfAttributes: 0}"));
 
 		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data/file/configuration")
 				                .param("fileConfiguration",

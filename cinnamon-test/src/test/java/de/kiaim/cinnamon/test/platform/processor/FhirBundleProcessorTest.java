@@ -32,6 +32,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -66,6 +67,8 @@ public class FhirBundleProcessorTest extends ContextRequiredTest {
 		assertTrue(fileCompatibility.getCompatibleFileTypes().contains(FileType.FHIR_BUNDLE));
 		assertEquals(Set.of("Patient", "Encounter", "Observation", "Condition", "AllergyIntolerance"),
 		             fileCompatibility.getFhirResourceTypes());
+		assertEquals(Map.of("AllergyIntolerance", 1, "Condition", 1, "Encounter", 1, "Observation", 3),
+		             fileCompatibility.getFhirMaxResourcesPerPatient());
 	}
 
 	@Test

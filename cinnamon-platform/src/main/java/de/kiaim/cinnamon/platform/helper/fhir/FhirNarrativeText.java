@@ -95,7 +95,7 @@ public final class FhirNarrativeText {
 		}
 
 		final String name = node.getName() != null ? node.getName().toLowerCase() : "";
-		if (name.equals("br")) {
+		if ("br".equals(name)) {
 			text.append('\n');
 			return;
 		}

@@ -428,7 +428,7 @@ public class FhirFlattener {
 					}
 
 					// Open types like Extension.value[x] allow any datatype
-					if (trimmedType.equals("*")) {
+					if ("*".equals(trimmedType)) {
 						final String resolvedType = resolveDatatype(typeSuffix);
 						if (resolvedType != null) {
 							return new ResolvedProperty(childName, resolvedType);

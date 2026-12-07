@@ -5,7 +5,6 @@ import de.kiaim.cinnamon.model.configuration.data.attributes.DataConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.attributes.DateFormatConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.attributes.DateTimeFormatConfiguration;
 import de.kiaim.cinnamon.model.data.*;
-import de.kiaim.cinnamon.model.enumeration.DataType;
 import de.kiaim.cinnamon.platform.exception.BadDatasetException;
 import de.kiaim.cinnamon.platform.exception.InternalIOException;
 import de.kiaim.cinnamon.platform.model.DataRowTransformationError;

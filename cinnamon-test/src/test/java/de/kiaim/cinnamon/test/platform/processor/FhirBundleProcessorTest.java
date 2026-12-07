@@ -3,11 +3,14 @@ package de.kiaim.cinnamon.test.platform.processor;
 import de.kiaim.cinnamon.model.configuration.data.attributes.DataConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.attributes.RangeConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.attributes.StringPatternConfiguration;
+import de.kiaim.cinnamon.model.configuration.data.file.FhirJoinedResource;
+import de.kiaim.cinnamon.model.configuration.data.file.FhirWideConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.file.FileType;
 import de.kiaim.cinnamon.model.data.Data;
 import de.kiaim.cinnamon.model.data.DataSet;
 import de.kiaim.cinnamon.model.enumeration.DataType;
 import de.kiaim.cinnamon.model.enumeration.TransformationErrorType;
+import de.kiaim.cinnamon.platform.exception.BadFileConfigurationException;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirTable;
 import de.kiaim.cinnamon.platform.model.entity.FhirBundleFileConfigurationEntity;
 import de.kiaim.cinnamon.platform.model.entity.FileCompatibilityEntity;
@@ -26,6 +29,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -93,6 +97,56 @@ public class FhirBundleProcessorTest extends ContextRequiredTest {
 
 		assertEquals(1, data.getDataSet().getDataRows().size());
 		assertEquals(0, data.getTransformationErrors().size());
+	}
+
+	@Test
+	public void readWide() throws IOException {
+		var bundle = ResourceHelper.loadFhirBundleWideAsString();
+		var fileConfiguration = new FhirBundleFileConfigurationEntity(new FhirBundleFileConfiguration(
+				new FhirWideConfiguration(new ArrayList<>(List.of(
+						new FhirJoinedResource("Observation", 2, "effectiveDateTime"),
+						new FhirJoinedResource("Condition", 1))))));
+
+		assertDoesNotThrow(() -> fhirBundleProcessor.analyzeFile(new ByteArrayInputStream(bundle.getBytes()),
+		                                                         fileConfiguration));
+		var dataConfiguration = fileConfiguration.getDerivedDataConfiguration();
+		assertNotNull(dataConfiguration);
+		assertEquals(DataType.DATE_TIME,
+		             dataConfiguration.getColumnConfigurationByColumnName("Observation[0].effectiveDateTime").getType());
+		assertEquals(DataType.DECIMAL,
+		             dataConfiguration.getColumnConfigurationByColumnName("Observation[1].valueQuantity.value")
+		                              .getType());
+		assertEquals(DataType.STRING,
+		             dataConfiguration.getColumnConfigurationByColumnName("Condition[0].code.coding[0].code")
+		                              .getType());
+
+		var data = assertDoesNotThrow(
+				() -> fhirBundleProcessor.read(new ByteArrayInputStream(bundle.getBytes()), fileConfiguration,
+				                               dataConfiguration));
+
+		assertEquals(3, data.getDataSet().getDataRows().size(), "One row per patient");
+		assertEquals(0, data.getTransformationErrors().size());
+	}
+
+	@Test
+	public void validateFileConfigurationWide() {
+		var valid = new FhirBundleFileConfigurationEntity(new FhirBundleFileConfiguration(new FhirWideConfiguration(
+				new ArrayList<>(List.of(new FhirJoinedResource("Encounter", 2, "period.start"))))));
+		assertDoesNotThrow(() -> fhirBundleProcessor.validateFileConfiguration(valid));
+
+		var unsupportedType = new FhirBundleFileConfigurationEntity(new FhirBundleFileConfiguration(
+				new FhirWideConfiguration(new ArrayList<>(List.of(new FhirJoinedResource("Practitioner", 1))))));
+		var unsupportedTypeException = assertThrows(BadFileConfigurationException.class,
+		                                            () -> fhirBundleProcessor.validateFileConfiguration(
+				                                            unsupportedType));
+		assertEquals("PLATFORM_1_22_1", unsupportedTypeException.getErrorCode());
+
+		var invalidSortPath = new FhirBundleFileConfigurationEntity(new FhirBundleFileConfiguration(
+				new FhirWideConfiguration(new ArrayList<>(List.of(new FhirJoinedResource("Observation", 1, "status"))))));
+		var invalidSortPathException = assertThrows(BadFileConfigurationException.class,
+		                                            () -> fhirBundleProcessor.validateFileConfiguration(
+				                                            invalidSortPath));
+		assertEquals("PLATFORM_1_22_2", invalidSortPathException.getErrorCode());
 	}
 
 	@Test

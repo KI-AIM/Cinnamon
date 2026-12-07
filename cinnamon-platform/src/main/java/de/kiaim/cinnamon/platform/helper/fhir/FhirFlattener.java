@@ -2,23 +2,30 @@ package de.kiaim.cinnamon.platform.helper.fhir;
 
 import ca.uhn.fhir.context.BaseRuntimeElementDefinition;
 import ca.uhn.fhir.context.FhirContext;
+import de.kiaim.cinnamon.model.configuration.data.file.FhirJoinedResource;
+import de.kiaim.cinnamon.model.configuration.data.file.FhirWideConfiguration;
 import lombok.extern.slf4j.Slf4j;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.r4.model.Base;
+import org.hl7.fhir.r4.model.BaseDateTimeType;
 import org.hl7.fhir.r4.model.DomainResource;
 import org.hl7.fhir.r4.model.Element;
 import org.hl7.fhir.r4.model.EnumFactory;
 import org.hl7.fhir.r4.model.Enumeration;
+import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Narrative;
 import org.hl7.fhir.r4.model.PrimitiveType;
 import org.hl7.fhir.r4.model.Property;
+import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.Resource;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,6 +49,10 @@ import java.util.regex.Pattern;
  * Narratives ({@code text.div}) are flattened as plain text using {@link FhirNarrativeText} with the type
  * {@link #NARRATIVE_TYPE}. Narratives without text are removed when unflattening, as FHIR requires a div.
  * <p>
+ * In the wide layout ({@link #flattenWide}), each row contains a patient and the resources joined to it.
+ * The columns of joined resources are prefixed with the type and position of the resource,
+ * e.g. {@code Observation[1].status}, see {@link FhirColumnPath}.
+ * <p>
  * Not supported yet: contained resources.
  * <p>
  * The class is thread-safe; HAPI model objects are created per call and the {@link FhirContext} is thread-safe.
@@ -61,6 +72,11 @@ public class FhirFlattener {
 	 * Name of the narrative element, which is not part of the HAPI children.
 	 */
 	private static final String NARRATIVE_DIV = "div";
+
+	/**
+	 * Resource type of the anchor of each row in the wide layout.
+	 */
+	private static final String PATIENT = "Patient";
 
 	/**
 	 * Properties that are not flattened.
@@ -103,10 +119,155 @@ public class FhirFlattener {
 			}
 
 			final Map<String, String> values = new HashMap<>();
-			walk(r4Resource, resourceType, List.of(), values, columns);
+			walk(r4Resource, resourceType, List.of(), values, columns, WalkOptions.SINGLE);
 			resourceValues.add(values);
 		}
 
+		return toTable(columns, resourceValues);
+	}
+
+	/**
+	 * Flattens the bundle into a table with one row per patient, in the order of the bundle.
+	 * The resources of the configured types are joined to the patient they reference,
+	 * see {@link FhirPatientReferences}. Each joined resource gets its own group of columns,
+	 * e.g. {@code Observation[0].status}. Other resource types are skipped.
+	 * <p>
+	 * As the row links the resources, ids and references are not flattened. They are recreated when unflattening.
+	 * Resources that do not reference a patient of the bundle are skipped and counted as orphans.
+	 * If a patient has more resources of a type than configured, the resources are sorted by the sort path
+	 * (most recent first, missing values last) or kept in the order of the bundle, and the remaining ones are skipped.
+	 *
+	 * @param entries       The entries of the bundle.
+	 * @param configuration The configuration of the joined resources.
+	 *                      The sort paths must be {@link #isValidSortPath valid}.
+	 * @return The table and statistics about skipped resources.
+	 */
+	public FhirWideTable flattenWide(final List<FhirBundleEntry> entries, final FhirWideConfiguration configuration) {
+		// Index the patients by all keys a reference can use
+		final List<Resource> patients = new ArrayList<>();
+		final Map<String, Integer> patientIndices = new HashMap<>();
+		for (final FhirBundleEntry entry : entries) {
+			final Resource resource = entry.resource();
+			if (!PATIENT.equals(resource.fhirType())) {
+				continue;
+			}
+
+			final int patientIndex = patients.size();
+			patients.add(resource);
+			if (resource.getIdElement().hasIdPart()) {
+				addPatientKey(patientIndices, PATIENT + "/" + resource.getIdElement().getIdPart(), patientIndex);
+			}
+			if (entry.fullUrl() != null) {
+				addPatientKey(patientIndices, entry.fullUrl(), patientIndex);
+			}
+		}
+
+		// Group the joined resources by patient and type
+		final List<FhirJoinedResource> joinedResources = configuration.getJoinedResources();
+		final List<List<List<Resource>>> childrenByType = new ArrayList<>(joinedResources.size());
+		final Map<String, Integer> orphans = new LinkedHashMap<>();
+		final Map<String, Integer> truncated = new LinkedHashMap<>();
+		for (final FhirJoinedResource joinedResource : joinedResources) {
+			final String resourceType = joinedResource.getResourceType();
+			final List<List<Resource>> childrenByPatient = new ArrayList<>(patients.size());
+			for (int i = 0; i < patients.size(); i++) {
+				childrenByPatient.add(new ArrayList<>());
+			}
+
+			for (final FhirBundleEntry entry : entries) {
+				final Resource resource = entry.resource();
+				if (!resourceType.equals(resource.fhirType())) {
+					continue;
+				}
+
+				final Integer patientIndex = FhirPatientReferences.getReference(resource)
+				                                                  .map(reference -> resolvePatient(reference,
+				                                                                                   patientIndices))
+				                                                  .orElse(null);
+				if (patientIndex == null) {
+					orphans.merge(resourceType, 1, Integer::sum);
+				} else {
+					childrenByPatient.get(patientIndex).add(resource);
+				}
+			}
+
+			final String sortPath = joinedResource.getSortPath();
+			for (final List<Resource> children : childrenByPatient) {
+				if (sortPath != null) {
+					// Most recent first, so the most recent resources are kept.
+					// The sort is stable, so resources with equal values keep the order of the bundle
+					children.sort(Comparator.<Resource, @Nullable Date>comparing(
+							child -> getSortValue(child, sortPath), Comparator.nullsLast(Comparator.reverseOrder())));
+				}
+
+				final int maxCount = joinedResource.getMaxCount();
+				if (children.size() > maxCount) {
+					truncated.merge(resourceType, children.size() - maxCount, Integer::sum);
+					children.subList(maxCount, children.size()).clear();
+				}
+			}
+
+			childrenByType.add(childrenByPatient);
+		}
+
+		// Flatten one row per patient
+		final Map<String, ColumnInfo> columns = new HashMap<>();
+		final List<Map<String, String>> rowValues = new ArrayList<>(patients.size());
+		for (int patientIndex = 0; patientIndex < patients.size(); patientIndex++) {
+			final Map<String, String> values = new HashMap<>();
+			walk(patients.get(patientIndex), PATIENT, List.of(new SegmentKey(0, PATIENT, -1)), values, columns,
+			     WalkOptions.WIDE);
+
+			for (int typeIndex = 0; typeIndex < joinedResources.size(); typeIndex++) {
+				final String resourceType = joinedResources.get(typeIndex).getResourceType();
+				final List<Resource> children = childrenByType.get(typeIndex).get(patientIndex);
+				for (int childIndex = 0; childIndex < children.size(); childIndex++) {
+					walk(children.get(childIndex), FhirColumnPath.prefix(resourceType, childIndex),
+					     List.of(new SegmentKey(typeIndex + 1, resourceType, childIndex)), values, columns,
+					     WalkOptions.WIDE);
+				}
+			}
+
+			rowValues.add(values);
+		}
+
+		if (!orphans.isEmpty() || !truncated.isEmpty()) {
+			log.info("Skipped resources while joining to {} patients. Orphans: {}, exceeding the maximum count: {}",
+			         patients.size(), orphans, truncated);
+		}
+
+		return new FhirWideTable(toTable(columns, rowValues), Map.copyOf(orphans), Map.copyOf(truncated));
+	}
+
+	/**
+	 * Checks if the given sort path points to a date or date-time element of the given resource type,
+	 * e.g. {@code effectiveDateTime} or {@code period.start}.
+	 *
+	 * @param resourceType The resource type.
+	 * @param sortPath     The path relative to the resource, in the same format as the flattened columns.
+	 * @return If resources of the given type can be sorted by the path.
+	 */
+	public boolean isValidSortPath(final String resourceType, final String sortPath) {
+		try {
+			// Create the path on an empty resource, which fails for unknown elements
+			Base current = (Base) fhirContext.getResourceDefinition(resourceType).newInstance();
+			for (final String segment : sortPath.split("\\.", -1)) {
+				current = getOrCreateChild(current, segment);
+			}
+			return current instanceof BaseDateTimeType;
+		} catch (final RuntimeException e) {
+			return false;
+		}
+	}
+
+	/**
+	 * Builds the table from the collected columns and values.
+	 *
+	 * @param columns   Collected column information by path.
+	 * @param rowValues The values by path of each row.
+	 * @return The table.
+	 */
+	private static FhirTable toTable(final Map<String, ColumnInfo> columns, final List<Map<String, String>> rowValues) {
 		final List<Map.Entry<String, ColumnInfo>> sortedColumns =
 				columns.entrySet().stream().sorted(Map.Entry.comparingByValue(ColumnInfo.ORDER)).toList();
 		final List<String> columnNames = sortedColumns.stream().map(Map.Entry::getKey).toList();
@@ -116,8 +277,8 @@ public class FhirFlattener {
 			                               column.getValue().allowedCodes()));
 		}
 
-		final List<List<@Nullable String>> rows = new ArrayList<>(resourceValues.size());
-		for (final Map<String, String> values : resourceValues) {
+		final List<List<@Nullable String>> rows = new ArrayList<>(rowValues.size());
+		for (final Map<String, String> values : rowValues) {
 			final List<@Nullable String> row = new ArrayList<>(columnNames.size());
 			for (final String columnName : columnNames) {
 				row.add(values.get(columnName));
@@ -191,13 +352,18 @@ public class FhirFlattener {
 	 * @param key     The sort key of the element.
 	 * @param values  Collected values by path.
 	 * @param columns Collected column information by path.
+	 * @param options Which elements are skipped.
 	 */
 	private void walk(final Base base, final String path, final List<SegmentKey> key,
-	                  final Map<String, String> values, final Map<String, ColumnInfo> columns) {
+	                  final Map<String, String> values, final Map<String, ColumnInfo> columns,
+	                  final WalkOptions options) {
 		final List<Property> properties = base.children();
 		for (int position = 0; position < properties.size(); position++) {
 			final Property property = properties.get(position);
 			if (!property.hasValues() || SKIPPED_PROPERTIES.contains(property.getName())) {
+				continue;
+			}
+			if (options.skipIds() && base instanceof Resource && "id".equals(property.getName())) {
 				continue;
 			}
 
@@ -206,6 +372,9 @@ public class FhirFlattener {
 			for (int index = 0; index < propertyValues.size(); index++) {
 				final Base value = propertyValues.get(index);
 				if (value == null || value.isEmpty()) {
+					continue;
+				}
+				if (options.skipReferences() && value instanceof Reference) {
 					continue;
 				}
 
@@ -227,10 +396,10 @@ public class FhirFlattener {
 
 					// Primitives can carry extensions (_birthDate in JSON), even without a value
 					if (value instanceof Element element && element.hasExtension()) {
-						walk(value, childPath, childKey, values, columns);
+						walk(value, childPath, childKey, values, columns, options);
 					}
 				} else {
-					walk(value, childPath, childKey, values, columns);
+					walk(value, childPath, childKey, values, columns, options);
 				}
 			}
 		}
@@ -247,6 +416,77 @@ public class FhirFlattener {
 				values.put(childPath, text);
 			}
 		}
+	}
+
+	/**
+	 * Adds a key under which a patient can be referenced. If the key is ambiguous, the first patient is kept.
+	 */
+	private static void addPatientKey(final Map<String, Integer> patientIndices, final String key,
+	                                  final int patientIndex) {
+		final Integer existing = patientIndices.putIfAbsent(key, patientIndex);
+		if (existing != null && existing != patientIndex) {
+			log.warn("Multiple patients can be referenced by '{}', resources are joined to the first one.", key);
+		}
+	}
+
+	/**
+	 * Resolves the reference to the index of a patient.
+	 * The reference is first matched exactly against the ids and full URLs of the patients,
+	 * which covers relative references, full URLs and {@code urn:uuid:} references.
+	 * Otherwise, absolute or versioned references to a patient are matched by their id part,
+	 * e.g. {@code https://example.org/fhir/Patient/1/_history/2}.
+	 *
+	 * @param reference      The literal reference.
+	 * @param patientIndices The patient indices by key.
+	 * @return The index of the patient or null if the reference does not point to a patient of the bundle.
+	 */
+	@Nullable
+	private static Integer resolvePatient(final String reference, final Map<String, Integer> patientIndices) {
+		final Integer exactMatch = patientIndices.get(reference);
+		if (exactMatch != null) {
+			return exactMatch;
+		}
+
+		final IdType id = new IdType(reference);
+		if (PATIENT.equals(id.getResourceType()) && id.hasIdPart()) {
+			return patientIndices.get(PATIENT + "/" + id.getIdPart());
+		}
+		return null;
+	}
+
+	/**
+	 * Returns the value of the date or date-time element at the given path, used for sorting.
+	 * Repeating elements without index use the first value.
+	 *
+	 * @param resource The resource.
+	 * @param sortPath The path relative to the resource, see {@link #isValidSortPath}.
+	 * @return The value or null if the element is not present.
+	 */
+	@Nullable
+	private Date getSortValue(final Resource resource, final String sortPath) {
+		Base current = resource;
+		for (final String segment : sortPath.split("\\.", -1)) {
+			final Matcher matcher = SEGMENT_PATTERN.matcher(segment);
+			if (!matcher.matches()) {
+				return null;
+			}
+			final int index = matcher.group(2) != null ? Integer.parseInt(matcher.group(2)) : 0;
+
+			final ResolvedProperty resolved = resolveProperty(current, matcher.group(1));
+			final Property property = current.getNamedProperty(resolved.propertyName());
+			if (property == null || property.getValues().size() <= index) {
+				return null;
+			}
+
+			final Base value = property.getValues().get(index);
+			if (value == null ||
+			    (resolved.choiceType() != null && !resolved.choiceType().equals(value.fhirType()))) {
+				return null;
+			}
+			current = value;
+		}
+
+		return current instanceof BaseDateTimeType dateTime ? dateTime.getValue() : null;
 	}
 
 	/**
@@ -458,6 +698,25 @@ public class FhirFlattener {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Elements that are skipped while flattening.
+	 *
+	 * @param skipIds        If the ids of resources are skipped.
+	 * @param skipReferences If all references are skipped.
+	 */
+	private record WalkOptions(boolean skipIds, boolean skipReferences) {
+		/**
+		 * Options for the single layout, keeping all elements.
+		 */
+		private static final WalkOptions SINGLE = new WalkOptions(false, false);
+
+		/**
+		 * Options for the wide layout. Ids and references are recreated when unflattening,
+		 * so they cannot be invalidated by the anonymization or synthesization.
+		 */
+		private static final WalkOptions WIDE = new WalkOptions(true, true);
 	}
 
 	/**

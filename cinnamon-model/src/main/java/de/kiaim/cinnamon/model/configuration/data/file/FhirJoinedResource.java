@@ -43,10 +43,13 @@ public class FhirJoinedResource {
 	private int maxCount = 1;
 
 	/**
-	 * Element the resources are sorted by before applying {@link #maxCount}, e.g. {@code effectiveDateTime}.
+	 * Date element the resources are sorted by before applying {@link #maxCount}, e.g. {@code effectiveDateTime}.
+	 * Resources are sorted most recent first, resources without a value last,
+	 * so the most recent resources are kept.
 	 * If null, the order of the bundle is kept.
 	 */
-	@Schema(description = "Element the resources are sorted by before applying the maximum count. " +
+	@Schema(description = "Date element the resources are sorted by before applying the maximum count. " +
+	                      "Resources are sorted most recent first, so the most recent resources are kept. " +
 	                      "If not set, the order of the bundle is kept.", example = "effectiveDateTime")
 	@Nullable
 	private String sortPath = null;

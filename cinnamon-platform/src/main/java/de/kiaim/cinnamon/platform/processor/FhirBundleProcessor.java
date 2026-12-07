@@ -12,10 +12,12 @@ import de.kiaim.cinnamon.platform.exception.BadDatasetException;
 import de.kiaim.cinnamon.platform.exception.BadFileConfigurationException;
 import de.kiaim.cinnamon.platform.exception.InternalIOException;
 import de.kiaim.cinnamon.platform.model.DataRowTransformationError;
+import de.kiaim.cinnamon.platform.helper.fhir.FhirBundleEntry;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirFlattener;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirPatientReferences;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirTable;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirTypeMapper;
+import de.kiaim.cinnamon.platform.helper.fhir.FhirWideTable;
 import de.kiaim.cinnamon.platform.model.dto.DataConfigurationEstimation;
 import de.kiaim.cinnamon.platform.model.dto.FileConfigurationEstimation;
 import de.kiaim.cinnamon.platform.model.entity.*;
@@ -103,7 +105,8 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 
 	/**
 	 * {@inheritDoc}
-	 * Validates that all resource types joined in the wide layout can be joined to the patient.
+	 * Validates that all resource types joined in the wide layout can be joined to the patient
+	 * and that their sort paths point to date or date-time elements.
 	 */
 	@Override
 	public void validateFileConfiguration(final FileConfigurationEntity fileConfiguration)
@@ -121,6 +124,14 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 						"Resource type '" + joinedResource.getResourceType() + "' cannot be joined to the patient. " +
 						"Supported resource types are: " +
 						String.join(", ", FhirPatientReferences.getSupportedResourceTypes()));
+			}
+
+			final String sortPath = joinedResource.getSortPath();
+			if (sortPath != null && !fhirFlattener.isValidSortPath(joinedResource.getResourceType(), sortPath)) {
+				throw new BadFileConfigurationException(
+						BadFileConfigurationException.INVALID_FHIR_SORT_PATH,
+						"Sort path '" + sortPath + "' is not a date or date-time element of resource type '" +
+						joinedResource.getResourceType() + "'.");
 			}
 		}
 	}
@@ -402,6 +413,18 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 	}
 
 	/**
+	 * Flattens the FHIR bundle into a table with one row per patient, see {@link FhirFlattener#flattenWide}.
+	 *
+	 * @param bundle            The FHIR bundle as JSON.
+	 * @param wideConfiguration The configuration of the resources joined to the patient.
+	 * @return The table and statistics about skipped resources.
+	 * @throws DataFormatException If the data is not a valid FHIR bundle.
+	 */
+	public FhirWideTable getWideTable(final String bundle, final FhirWideConfiguration wideConfiguration) {
+		return fhirFlattener.flattenWide(parseBundleEntries(bundle), wideConfiguration);
+	}
+
+	/**
 	 * Parses the FHIR bundle and returns the contained resources.
 	 *
 	 * @param bundle The FHIR bundle as JSON.
@@ -409,14 +432,25 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 	 * @throws DataFormatException If the data is not a valid FHIR bundle.
 	 */
 	private List<Resource> parseBundle(final String bundle) {
+		return parseBundleEntries(bundle).stream().map(FhirBundleEntry::resource).toList();
+	}
+
+	/**
+	 * Parses the FHIR bundle and returns the entries containing a resource.
+	 *
+	 * @param bundle The FHIR bundle as JSON.
+	 * @return The resources of the bundle entries together with their full URLs.
+	 * @throws DataFormatException If the data is not a valid FHIR bundle.
+	 */
+	private List<FhirBundleEntry> parseBundleEntries(final String bundle) {
 		final Bundle parsedBundle = fhirContext.newJsonParser().parseResource(Bundle.class, bundle);
-		final List<Resource> resources = new ArrayList<>();
+		final List<FhirBundleEntry> entries = new ArrayList<>();
 		for (final Bundle.BundleEntryComponent entry : parsedBundle.getEntry()) {
 			if (entry.hasResource()) {
-				resources.add(entry.getResource());
+				entries.add(new FhirBundleEntry(entry.hasFullUrl() ? entry.getFullUrl() : null, entry.getResource()));
 			}
 		}
-		return resources;
+		return entries;
 	}
 
 	/**
@@ -426,7 +460,7 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 	 * @param fileConfiguration The FHIR configuration for importing the FHIR bundle.
 	 *                          Must be {@link FhirBundleFileConfigurationEntity#isConfigured() configured}.
 	 * @return The table.
-	 * @throws InternalIOException If reading the FHIR bundle failed or the layout is not supported.
+	 * @throws InternalIOException If reading the FHIR bundle failed.
 	 */
 	private FhirTable getTable(final InputStream fhirBundle, final FhirBundleFileConfigurationEntity fileConfiguration)
 			throws InternalIOException {
@@ -439,9 +473,8 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 
 		return switch (fileConfiguration.getLayout()) {
 			case SINGLE -> getTable(content, Objects.requireNonNull(fileConfiguration.getResourceType()));
-			case WIDE -> throw new InternalIOException(
-					InternalIOException.FHIR_BUNDLE_READING, "Failed to read the FHIR bundle.",
-					new UnsupportedOperationException("The wide layout for FHIR bundles is not supported yet."));
+			case WIDE -> getWideTable(content, Objects.requireNonNull(fileConfiguration.getWideConfiguration()))
+					.table();
 		};
 	}
 

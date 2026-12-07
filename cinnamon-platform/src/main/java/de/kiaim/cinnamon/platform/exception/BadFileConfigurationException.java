@@ -13,6 +13,11 @@ public class BadFileConfigurationException extends BadRequestException {
 	 */
 	public static final String UNSUPPORTED_FHIR_RESOURCE_TYPE = "1";
 
+	/**
+	 * Exception code for sort paths of joined FHIR resources that do not point to a date or date-time element.
+	 */
+	public static final String INVALID_FHIR_SORT_PATH = "2";
+
 	public BadFileConfigurationException(final String exceptionCode, final String message) {
 		super(exceptionCode, message);
 	}

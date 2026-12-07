@@ -28,8 +28,10 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -365,6 +367,89 @@ public class FhirFlattener {
 			}
 		}
 		return resourceType;
+	}
+
+	/**
+	 * Checks if the given columns were created by {@link #flattenWide},
+	 * i.e. at least one column belongs to a joined resource, e.g. {@code Observation[0].status}.
+	 *
+	 * @param columnNames The column names.
+	 * @return If the columns use the wide layout.
+	 */
+	public static boolean isWideLayout(final List<String> columnNames) {
+		for (final String columnName : columnNames) {
+			try {
+				if (FhirColumnPath.parse(columnName).hasIndex()) {
+					return true;
+				}
+			} catch (final IllegalArgumentException ignored) {
+				// Invalid columns are reported when unflattening
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Creates the patient and the joined resources from a row of the wide layout, reversing {@link #flattenWide}.
+	 * As ids and references are not flattened, every resource gets a new random UUID as id
+	 * and the joined resources reference the patient by {@code Patient/<id>},
+	 * see {@link FhirPatientReferences#setReference}.
+	 * Joined resources without any value are skipped, as the patient had fewer resources than the maximum count.
+	 * The patient is always created.
+	 * Values that cannot be set are skipped and logged like in {@link #unflatten}.
+	 *
+	 * @param columnNames The column names as created by {@link #flattenWide}.
+	 * @param values      The values of the row, aligned with the column names. Null or empty values are skipped.
+	 * @return The patient followed by the joined resources in the order of the columns.
+	 * @throws IllegalArgumentException If a column is not a valid path of the wide layout.
+	 */
+	public List<Resource> unflattenWide(final List<String> columnNames, final List<@Nullable String> values) {
+		// Group the columns by resource, the patient first
+		final Map<String, ResourceColumns> groups = new LinkedHashMap<>();
+		groups.put(PATIENT, new ResourceColumns(PATIENT));
+		for (int i = 0; i < columnNames.size(); i++) {
+			final FhirColumnPath path = FhirColumnPath.parse(columnNames.get(i));
+			if (path.hasIndex() == PATIENT.equals(path.resourceType())) {
+				throw new IllegalArgumentException(
+						"Column '" + columnNames.get(i) + "' is not a valid column of the wide layout. " +
+						"Only joined resources have an index.");
+			}
+			if (path.hasIndex() && !FhirPatientReferences.isSupported(path.resourceType())) {
+				throw new IllegalArgumentException(
+						"Resource type '" + path.resourceType() + "' of column '" + columnNames.get(i) +
+						"' cannot be joined to the patient.");
+			}
+
+			final ResourceColumns group = groups.computeIfAbsent(path.prefix(),
+			                                                     prefix -> new ResourceColumns(path.resourceType()));
+			group.columnNames().add(path.resourcePath());
+			group.values().add(values.get(i));
+		}
+
+		final List<Resource> resources = new ArrayList<>(groups.size());
+		final ResourceColumns patientColumns = Objects.requireNonNull(groups.remove(PATIENT));
+		final Resource patient = unflatten(PATIENT, patientColumns.columnNames(), patientColumns.values());
+		patient.setId(UUID.randomUUID().toString());
+		resources.add(patient);
+		final String patientReference = PATIENT + "/" + patient.getIdPart();
+
+		for (final ResourceColumns group : groups.values()) {
+			if (group.values().stream().allMatch(value -> value == null || value.isEmpty())) {
+				continue;
+			}
+
+			final Resource resource = unflatten(group.resourceType(), group.columnNames(), group.values());
+			if (resource.isEmpty()) {
+				// All values were invalid
+				continue;
+			}
+
+			resource.setId(UUID.randomUUID().toString());
+			FhirPatientReferences.setReference(resource, patientReference);
+			resources.add(resource);
+		}
+
+		return resources;
 	}
 
 	/**
@@ -749,6 +834,19 @@ public class FhirFlattener {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * The columns of one resource in a row of the wide layout.
+	 *
+	 * @param resourceType The resource type.
+	 * @param columnNames  The column names relative to the resource, e.g. {@code Observation.status}.
+	 * @param values       The values aligned with the column names.
+	 */
+	private record ResourceColumns(String resourceType, List<String> columnNames, List<@Nullable String> values) {
+		private ResourceColumns(final String resourceType) {
+			this(resourceType, new ArrayList<>(), new ArrayList<>());
+		}
 	}
 
 	/**

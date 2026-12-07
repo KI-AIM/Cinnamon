@@ -298,6 +298,38 @@ public class FhirBundleProcessorTest extends ContextRequiredTest {
 	}
 
 	@Test
+	public void readAndWriteWide() throws IOException {
+		var bundle = ResourceHelper.loadFhirBundleWideAsString();
+		var fileConfiguration = new FhirBundleFileConfigurationEntity(new FhirBundleFileConfiguration(
+				new FhirWideConfiguration(new ArrayList<>(List.of(
+						new FhirJoinedResource("Observation", 3, "effectiveDateTime"),
+						new FhirJoinedResource("Condition", 1))))));
+		var dataConfiguration = assertDoesNotThrow(
+				() -> fhirBundleProcessor.estimateDataConfiguration(new ByteArrayInputStream(bundle.getBytes()),
+				                                                    fileConfiguration,
+				                                                    DatatypeEstimationAlgorithm.MOST_ESTIMATED))
+				.getDataConfiguration();
+		var data = assertDoesNotThrow(
+				() -> fhirBundleProcessor.read(new ByteArrayInputStream(bundle.getBytes()), fileConfiguration,
+				                               dataConfiguration));
+
+		var written = assertDoesNotThrow(() -> fhirBundleProcessor.toBundle(data.getDataSet()));
+		// p1: patient and 3 observations, p2: patient, observation and condition, p3: patient
+		assertEquals(List.of("Patient", "Observation", "Observation", "Observation",
+		                     "Patient", "Observation", "Condition", "Patient"),
+		             written.getEntry().stream().map(entry -> entry.getResource().fhirType()).toList());
+
+		// Reading the written bundle results in the same data set
+		var stream = new ByteArrayOutputStream();
+		assertDoesNotThrow(() -> fhirBundleProcessor.write(stream, data.getDataSet()));
+		var reread = assertDoesNotThrow(
+				() -> fhirBundleProcessor.read(new ByteArrayInputStream(stream.toByteArray()), fileConfiguration,
+				                               dataConfiguration));
+		assertEquals(0, reread.getTransformationErrors().size());
+		assertEquals(data.getDataSet().getDataRows(), reread.getDataSet().getDataRows());
+	}
+
+	@Test
 	public void write() throws IOException {
 		var bundle = ResourceHelper.loadFileAsString("fhir-bundle-patient.json");
 

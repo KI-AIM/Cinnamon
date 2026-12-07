@@ -7,18 +7,22 @@ import de.kiaim.cinnamon.platform.helper.fhir.FhirBundleEntry;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirColumn;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirColumnPath;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirFlattener;
+import de.kiaim.cinnamon.platform.helper.fhir.FhirPatientReferences;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirTable;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirWideTable;
 import de.kiaim.cinnamon.test.util.ResourceHelper;
 import org.hl7.fhir.r4.model.Bundle;
+import org.hl7.fhir.r4.model.Resource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -43,6 +47,9 @@ public class FhirWideFlattenerTest {
 	 * Column of a resource id, e.g. {@code Patient.id} or {@code Observation[0].id}.
 	 */
 	private static final Pattern ID_COLUMN = Pattern.compile("^[A-Za-z]+(\\[\\d+])?\\.id$");
+
+	private static final Pattern UUID_PATTERN =
+			Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
 
 	private final FhirFlattener flattener = new FhirFlattener(FHIR_CONTEXT);
 
@@ -181,6 +188,83 @@ public class FhirWideFlattenerTest {
 		assertEquals(1, result.table().rows().size());
 		assertEquals(Map.of(), result.orphans());
 		assertNotNull(value(result.table(), 0, "Observation[19].status"));
+	}
+
+	@Test
+	public void unflattenWideRoundTrip() throws IOException {
+		final FhirWideConfiguration configuration = configuration(joined("Observation", 5), joined("Condition", 5),
+		                                                          joined("AllergyIntolerance", 5),
+		                                                          joined("Encounter", 5));
+		final FhirTable table = flattener.flattenWide(entries(ResourceHelper.loadFhirBundleWideAsString()),
+		                                              configuration).table();
+
+		final List<FhirBundleEntry> rebuilt = new ArrayList<>();
+		final List<List<Resource>> resourcesByRow = new ArrayList<>();
+		for (final List<@Nullable String> row : table.rows()) {
+			final List<Resource> resources = flattener.unflattenWide(table.columnNames(), row);
+			resourcesByRow.add(resources);
+			resources.forEach(resource -> rebuilt.add(new FhirBundleEntry(null, resource)));
+		}
+
+		// p1: patient, 3 observations, 1 encounter, 1 allergy; p2: patient, 1 observation, 1 condition; p3: patient
+		assertEquals(List.of(6, 3, 1), resourcesByRow.stream().map(List::size).toList());
+
+		final Set<String> ids = new LinkedHashSet<>();
+		for (final List<Resource> resources : resourcesByRow) {
+			final Resource patient = resources.get(0);
+			assertEquals("Patient", patient.fhirType());
+			for (final Resource resource : resources) {
+				assertTrue(UUID_PATTERN.matcher(resource.getIdPart()).matches(), resource.getIdPart());
+				assertTrue(ids.add(resource.getIdPart()), "Ids are unique");
+			}
+			for (final Resource child : resources.subList(1, resources.size())) {
+				assertEquals(Optional.of("Patient/" + patient.getIdPart()), FhirPatientReferences.getReference(child));
+			}
+		}
+
+		// Flattening the rebuilt resources results in the same table
+		final FhirWideTable reflattened = flattener.flattenWide(rebuilt, configuration);
+		assertEquals(Map.of(), reflattened.orphans());
+		assertEquals(table.columnNames(), reflattened.table().columnNames());
+		assertEquals(table.rows(), reflattened.table().rows());
+	}
+
+	@Test
+	public void unflattenWideSkipsEmptyResources() {
+		final List<String> columnNames = List.of("Patient.gender", "Observation[0].status", "Observation[1].status",
+		                                         "Condition[0].clinicalStatus.coding[0].code");
+		final List<Resource> resources = flattener.unflattenWide(columnNames,
+		                                                         Arrays.asList("male", "final", null, ""));
+
+		assertEquals(List.of("Patient", "Observation"), resources.stream().map(Resource::fhirType).toList());
+
+		final List<Resource> onlyPatient = flattener.unflattenWide(columnNames, Arrays.asList(null, null, null, null));
+		assertEquals(1, onlyPatient.size(), "The patient is always created");
+		assertEquals("Patient", onlyPatient.get(0).fhirType());
+	}
+
+	@Test
+	public void unflattenWideInvalidColumns() {
+		final List<@Nullable String> values = Arrays.asList("x", "y");
+		assertThrows(IllegalArgumentException.class,
+		             () -> flattener.unflattenWide(List.of("Patient[0].gender", "Observation[0].status"), values),
+		             "The patient has no index");
+		assertThrows(IllegalArgumentException.class,
+		             () -> flattener.unflattenWide(List.of("Patient.gender", "Observation.status"), values),
+		             "Joined resources need an index");
+		assertThrows(IllegalArgumentException.class,
+		             () -> flattener.unflattenWide(List.of("Patient.gender", "Practitioner[0].active"), values),
+		             "Practitioner cannot be joined");
+		assertThrows(IllegalArgumentException.class,
+		             () -> flattener.unflattenWide(List.of("Patient.gender", "invalid"), values));
+	}
+
+	@Test
+	public void isWideLayout() {
+		assertTrue(FhirFlattener.isWideLayout(List.of("Patient.gender", "Observation[0].status")));
+		assertFalse(FhirFlattener.isWideLayout(List.of("Patient.gender", "Patient.name[0].family")));
+		assertFalse(FhirFlattener.isWideLayout(List.of("Observation.status")));
+		assertFalse(FhirFlattener.isWideLayout(List.of()));
 	}
 
 	@Test

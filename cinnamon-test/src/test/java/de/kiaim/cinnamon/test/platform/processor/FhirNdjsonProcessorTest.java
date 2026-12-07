@@ -1,12 +1,17 @@
 package de.kiaim.cinnamon.test.platform.processor;
 
+import de.kiaim.cinnamon.model.configuration.data.file.FhirBundleFileConfiguration;
+import de.kiaim.cinnamon.model.configuration.data.file.FhirJoinedResource;
+import de.kiaim.cinnamon.model.configuration.data.file.FhirWideConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.file.FileType;
 import de.kiaim.cinnamon.platform.exception.BadDataConfigurationException;
+import de.kiaim.cinnamon.platform.model.entity.FhirBundleFileConfigurationEntity;
 import de.kiaim.cinnamon.platform.model.entity.FhirNdjsonFileConfigurationEntity;
 import de.kiaim.cinnamon.platform.model.entity.FileCompatibilityEntity;
 import de.kiaim.cinnamon.platform.model.entity.FileEntity;
 import de.kiaim.cinnamon.platform.model.entity.LobWrapperEntity;
 import de.kiaim.cinnamon.platform.model.enumeration.DatatypeEstimationAlgorithm;
+import de.kiaim.cinnamon.platform.processor.FhirBundleProcessor;
 import de.kiaim.cinnamon.platform.processor.FhirNdjsonProcessor;
 import de.kiaim.cinnamon.test.platform.ContextRequiredTest;
 import de.kiaim.cinnamon.test.util.ResourceHelper;
@@ -17,12 +22,15 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class FhirNdjsonProcessorTest extends ContextRequiredTest {
 
+	@Autowired private FhirBundleProcessor fhirBundleProcessor;
 	@Autowired private FhirNdjsonProcessor fhirNdjsonProcessor;
 
 	@Test
@@ -74,6 +82,29 @@ public class FhirNdjsonProcessorTest extends ContextRequiredTest {
 		var lines = output.toString(StandardCharsets.UTF_8).lines().toList();
 		assertEquals(20, lines.size());
 		assertTrue(lines.stream().allMatch(line -> line.startsWith("{\"resourceType\":\"Observation\"")));
+	}
+
+	@Test
+	public void writeWide() throws IOException {
+		var bundle = ResourceHelper.loadFhirBundleWideAsString();
+		var fileConfiguration = new FhirBundleFileConfigurationEntity(new FhirBundleFileConfiguration(
+				new FhirWideConfiguration(new ArrayList<>(List.of(new FhirJoinedResource("Observation", 3))))));
+		var dataConfiguration = assertDoesNotThrow(
+				() -> fhirBundleProcessor.estimateDataConfiguration(toStream(bundle), fileConfiguration,
+				                                                    DatatypeEstimationAlgorithm.MOST_ESTIMATED))
+				.getDataConfiguration();
+		var data = assertDoesNotThrow(() -> fhirBundleProcessor.read(toStream(bundle), fileConfiguration,
+		                                                             dataConfiguration));
+
+		var output = new ByteArrayOutputStream();
+		assertDoesNotThrow(() -> fhirNdjsonProcessor.write(output, data.getDataSet()));
+
+		// 3 patients, 3 observations of p1 and 1 observation of p2
+		var lines = output.toString(StandardCharsets.UTF_8).lines().toList();
+		assertEquals(7, lines.size());
+		assertEquals(3, lines.stream().filter(line -> line.startsWith("{\"resourceType\":\"Patient\"")).count());
+		assertTrue(lines.stream().filter(line -> line.startsWith("{\"resourceType\":\"Observation\""))
+		                .allMatch(line -> line.contains("\"subject\":{\"reference\":\"Patient/")));
 	}
 
 	@Test

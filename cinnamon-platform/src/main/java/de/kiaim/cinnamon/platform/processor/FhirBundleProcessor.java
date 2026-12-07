@@ -343,31 +343,43 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 	}
 
 	/**
-	 * Converts the data set into a bundle containing one resource per row.
+	 * Converts the data set into a bundle.
+	 * For the single layout, each row becomes one resource.
+	 * For the wide layout, detected by {@link FhirFlattener#isWideLayout}, each row becomes a patient and the
+	 * resources joined to it, with new ids and references, see {@link FhirFlattener#unflattenWide}.
 	 *
 	 * @param dataset The data set with the FHIR paths as column names.
 	 * @return The FHIR bundle.
-	 * @throws InternalIOException If the column names are not FHIR paths of a single resource type.
+	 * @throws InternalIOException If the column names are not FHIR paths of a single resource type
+	 *                             or of the wide layout.
 	 */
 	public Bundle toBundle(final DataSet dataset) throws InternalIOException {
 		final DataConfiguration dataConfiguration = dataset.getDataConfiguration();
 		final List<String> columnNames = dataConfiguration.getColumnNames();
 		final List<ColumnConfiguration> columnConfigurations = dataConfiguration.getConfigurations();
 
-		final String resourceType;
+		final Bundle bundle = new Bundle();
 		try {
-			resourceType = FhirFlattener.getResourceType(columnNames);
+			final boolean wide = FhirFlattener.isWideLayout(columnNames);
+			final String resourceType = wide ? null : FhirFlattener.getResourceType(columnNames);
+
+			for (final DataRow dataRow : dataset.getDataRows()) {
+				final List<@Nullable String> values = new ArrayList<>(columnNames.size());
+				for (int i = 0; i < columnNames.size(); i++) {
+					values.add(FhirTypeMapper.toFhirValue(dataRow.getData().get(i), columnConfigurations.get(i)));
+				}
+
+				if (resourceType == null) {
+					// References use the relative form Patient/<id>, which also works for NDJSON
+					for (final Resource resource : fhirFlattener.unflattenWide(columnNames, values)) {
+						bundle.addEntry().setResource(resource);
+					}
+				} else {
+					bundle.addEntry().setResource(fhirFlattener.unflatten(resourceType, columnNames, values));
+				}
+			}
 		} catch (final IllegalArgumentException e) {
 			throw new InternalIOException(InternalIOException.FHIR_WRITING, "Failed to write FHIR bundle.", e);
-		}
-
-		final Bundle bundle = new Bundle();
-		for (final DataRow dataRow : dataset.getDataRows()) {
-			final List<@Nullable String> values = new ArrayList<>(columnNames.size());
-			for (int i = 0; i < columnNames.size(); i++) {
-				values.add(FhirTypeMapper.toFhirValue(dataRow.getData().get(i), columnConfigurations.get(i)));
-			}
-			bundle.addEntry().setResource(fhirFlattener.unflatten(resourceType, columnNames, values));
 		}
 
 		return bundle;

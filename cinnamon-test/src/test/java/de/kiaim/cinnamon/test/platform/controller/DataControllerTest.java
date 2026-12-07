@@ -4,6 +4,9 @@ import de.kiaim.cinnamon.model.configuration.data.attributes.DataConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.attributes.RangeConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.attributes.StringPatternConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.file.FhirBundleFileConfiguration;
+import de.kiaim.cinnamon.model.configuration.data.file.FhirJoinedResource;
+import de.kiaim.cinnamon.model.configuration.data.file.FhirWideConfiguration;
+import de.kiaim.cinnamon.model.configuration.data.file.FileType;
 import de.kiaim.cinnamon.model.data.IntegerData;
 import de.kiaim.cinnamon.model.enumeration.DataSourceType;
 import de.kiaim.cinnamon.model.enumeration.DataType;
@@ -34,6 +37,8 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
@@ -349,6 +354,45 @@ class DataControllerTest extends ControllerTest {
 		       .andExpect(errorMessage("Request validation failed"))
 		       .andExpect(validationError("fileConfiguration.csvFileConfiguration.columnSeparator",
 		                                  "Column separator must be present"));
+	}
+
+	@Test
+	void postFileConfigurationInvalidFhirBundleConfiguration() throws Exception {
+		FileConfiguration fileConfiguration = new FileConfiguration();
+		fileConfiguration.setFileType(FileType.FHIR_BUNDLE);
+		fileConfiguration.setFhirBundleFileConfiguration(new FhirBundleFileConfiguration());
+
+		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data/file/configuration")
+				                .param("fileConfiguration",
+				                       objectMapper.writeValueAsString(fileConfiguration)))
+		       .andExpect(status().isBadRequest())
+		       .andExpect(errorMessage("Request validation failed"))
+		       .andExpect(validationError("fileConfiguration.fhirBundleFileConfiguration.resourceType",
+		                                  "Resource type must be present"));
+	}
+
+	@Test
+	void postFileConfigurationWideFhirBundle() throws Exception {
+		FileConfiguration fileConfiguration = new FileConfiguration();
+		fileConfiguration.setFileType(FileType.FHIR_BUNDLE);
+		fileConfiguration.setFhirBundleFileConfiguration(new FhirBundleFileConfiguration(new FhirWideConfiguration(
+				new ArrayList<>(List.of(new FhirJoinedResource("Observation", 5, "effectiveDateTime"))))));
+
+		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data/file/configuration")
+				                .param("fileConfiguration",
+				                       objectMapper.writeValueAsString(fileConfiguration)))
+		       .andExpect(status().isOk())
+		       .andExpect(content().json("{name: null, type: 'FHIR_BUNDLE', numberOfAttributes: 0}"));
+
+		mockMvc.perform(get("/api/project/" + testProject.getExternalId() + "/data/file/configuration"))
+		       .andExpect(status().isOk())
+		       .andExpect(content().json("""
+				                                 {fileType: 'FHIR_BUNDLE', fhirBundleFileConfiguration: {
+				                                   layout: 'WIDE',
+				                                   wideConfiguration: {joinedResources: [
+				                                     {resourceType: 'Observation', maxCount: 5, sortPath: 'effectiveDateTime'}
+				                                   ]}
+				                                 }}"""));
 	}
 
 	@Test

@@ -121,7 +121,7 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 	public void analyzeFile(final InputStream data, final FileConfigurationEntity fileConfiguration)
 			throws InternalIOException {
 		final FhirBundleFileConfigurationEntity fhirFileConfiguration = (FhirBundleFileConfigurationEntity) fileConfiguration;
-		if (fhirFileConfiguration.getResourceType() == null) {
+		if (!fhirFileConfiguration.isConfigured()) {
 			// The resource type can be null after the estimation
 			fhirFileConfiguration.setDerivedDataConfiguration(null);
 			return;
@@ -138,7 +138,7 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 	public int getNumberColumns(final InputStream data, final FileConfigurationEntity fileConfiguration
 	) throws InternalIOException {
 		final FhirBundleFileConfigurationEntity fhirFileConfiguration = (FhirBundleFileConfigurationEntity) fileConfiguration;
-		if (fhirFileConfiguration.getResourceType() == null) {
+		if (!fhirFileConfiguration.isConfigured()) {
 			// The resource type can be null after the estimation
 			return 0;
 		}
@@ -391,12 +391,13 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 	}
 
 	/**
-	 * Reads the given FHIR bundle and flattens the resources of the configured type into a table.
+	 * Reads the given FHIR bundle and flattens the resources into a table according to the configured layout.
 	 *
 	 * @param fhirBundle        The FHIR bundle.
 	 * @param fileConfiguration The FHIR configuration for importing the FHIR bundle.
+	 *                          Must be {@link FhirBundleFileConfigurationEntity#isConfigured() configured}.
 	 * @return The table.
-	 * @throws InternalIOException If reading the FHIR bundle failed.
+	 * @throws InternalIOException If reading the FHIR bundle failed or the layout is not supported.
 	 */
 	private FhirTable getTable(final InputStream fhirBundle, final FhirBundleFileConfigurationEntity fileConfiguration)
 			throws InternalIOException {
@@ -407,7 +408,12 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 			throw new InternalIOException(InternalIOException.FHIR_BUNDLE_READING, "Failed to read the FHIR bundle.", e);
 		}
 
-		return getTable(content, fileConfiguration.getResourceType());
+		return switch (fileConfiguration.getLayout()) {
+			case SINGLE -> getTable(content, Objects.requireNonNull(fileConfiguration.getResourceType()));
+			case WIDE -> throw new InternalIOException(
+					InternalIOException.FHIR_BUNDLE_READING, "Failed to read the FHIR bundle.",
+					new UnsupportedOperationException("The wide layout for FHIR bundles is not supported yet."));
+		};
 	}
 
 	/**

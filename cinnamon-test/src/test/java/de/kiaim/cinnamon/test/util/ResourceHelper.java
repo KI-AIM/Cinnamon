@@ -55,6 +55,14 @@ public class ResourceHelper {
 		return loadFileAsString("fhir-bundle.json");
 	}
 
+	/**
+	 * Loads a bundle with multiple patients and resources referencing them in different ways,
+	 * for testing the wide layout.
+	 */
+	public static String loadFhirBundleWideAsString() throws IOException {
+		return loadFileAsString("fhir-bundle-wide.json");
+	}
+
 	public static String loadFileAsString(final String fileName) throws IOException {
 		ClassLoader classLoader = TestModelHelper.class.getClassLoader();
 

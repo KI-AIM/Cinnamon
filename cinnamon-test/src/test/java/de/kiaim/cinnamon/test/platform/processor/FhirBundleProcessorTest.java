@@ -52,6 +52,19 @@ public class FhirBundleProcessorTest extends ContextRequiredTest {
 	}
 
 	@Test
+	public void checkFileCompatibilityWideBundle() throws IOException {
+		var bundle = ResourceHelper.loadFhirBundleWideAsString();
+		var lobWrapper = new LobWrapperEntity(bundle);
+
+		var fileCompatibility = new FileCompatibilityEntity();
+		assertDoesNotThrow(() -> fhirBundleProcessor.checkFileCompatibility(lobWrapper, fileCompatibility));
+
+		assertTrue(fileCompatibility.getCompatibleFileTypes().contains(FileType.FHIR_BUNDLE));
+		assertEquals(Set.of("Patient", "Encounter", "Observation", "Condition", "AllergyIntolerance"),
+		             fileCompatibility.getFhirResourceTypes());
+	}
+
+	@Test
 	public void estimateFileConfiguration() throws IOException {
 		var bundle = ResourceHelper.loadFhirBundleAsString();
 		var lobWrapper = new LobWrapperEntity(bundle);

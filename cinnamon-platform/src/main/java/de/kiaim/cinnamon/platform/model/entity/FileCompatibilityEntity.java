@@ -53,4 +53,24 @@ public class FileCompatibilityEntity {
     @Nullable
     private Map<String, Integer> fhirMaxResourcesPerPatient = null;
 
+    /**
+     * For each resource type of the FHIR bundle that can be joined to the patient,
+     * the total number of resources referencing a patient of the bundle.
+     * Only relevant for files of type {@link de.kiaim.cinnamon.model.configuration.data.file.FileType#FHIR_BUNDLE}.
+     */
+    @Type(JsonType.class)
+    @Column(columnDefinition = "json")
+    @Nullable
+    private Map<String, Integer> fhirResourceCounts = null;
+
+    /**
+     * For each resource type of the FHIR bundle that can be joined to the patient,
+     * the date and date-time elements usable as sort path, mapped to the number of resources containing them.
+     * Only relevant for files of type {@link de.kiaim.cinnamon.model.configuration.data.file.FileType#FHIR_BUNDLE}.
+     */
+    @Type(JsonType.class)
+    @Column(columnDefinition = "json")
+    @Nullable
+    private Map<String, Map<String, Integer>> fhirSortPaths = null;
+
 }

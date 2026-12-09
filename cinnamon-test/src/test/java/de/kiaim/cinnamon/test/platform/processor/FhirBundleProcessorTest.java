@@ -69,6 +69,13 @@ public class FhirBundleProcessorTest extends ContextRequiredTest {
 		             fileCompatibility.getFhirResourceTypes());
 		assertEquals(Map.of("AllergyIntolerance", 1, "Condition", 1, "Encounter", 1, "Observation", 3),
 		             fileCompatibility.getFhirMaxResourcesPerPatient());
+		assertEquals(Map.of("AllergyIntolerance", 1, "Condition", 1, "Encounter", 1, "Observation", 4),
+		             fileCompatibility.getFhirResourceCounts());
+		assertEquals(Map.of("AllergyIntolerance", Map.of(),
+		                    "Condition", Map.of("onsetDateTime", 1),
+		                    "Encounter", Map.of("period.start", 1, "period.end", 1),
+		                    "Observation", Map.of("effectiveDateTime", 4)),
+		             fileCompatibility.getFhirSortPaths());
 	}
 
 	@Test

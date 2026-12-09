@@ -393,13 +393,20 @@
 
                         <mat-form-field class="config-input-row-field">
                             <mat-label>Resources to keep</mat-label>
-                            <mat-select [disabled]="pageData.locked.isLocked || !option.selected"
+                            <mat-select [disabled]="pageData.locked.isLocked || !option.selected" canSelectNullableOptions
                                         [(ngModel)]="option.sortPath" (ngModelChange)="updateFhirWideConfiguration()">
                                 <mat-option [value]="null">First ones in the bundle</mat-option>
-                                @for (sortPath of FHIR_SORT_PATHS[option.resourceType] ?? []; track sortPath) {
-                                    <mat-option [value]="sortPath">Most recent by {{ sortPath }}</mat-option>
+                                @for (sortPath of option.sortPaths; track sortPath.path) {
+                                    <mat-option [value]="sortPath.path">
+                                        Most recent by {{ sortPath.path }}
+                                        ({{ sortPath.count }} {{ sortPath.count === 1 ? "resource" : "resources" }})
+                                    </mat-option>
                                 }
                             </mat-select>
+                            <mat-hint>
+                                {{ option.resourceCount }} {{ option.resourceCount === 1 ? "resource" : "resources" }}
+                                in this file
+                            </mat-hint>
                         </mat-form-field>
                     </div>
                 }

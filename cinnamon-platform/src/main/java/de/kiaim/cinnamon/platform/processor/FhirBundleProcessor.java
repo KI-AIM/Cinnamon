@@ -15,6 +15,7 @@ import de.kiaim.cinnamon.platform.model.DataRowTransformationError;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirBundleEntry;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirFlattener;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirPatientReferences;
+import de.kiaim.cinnamon.platform.helper.fhir.FhirPatientResourceStatistics;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirTable;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirTypeMapper;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirWideTable;
@@ -76,8 +77,8 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 
 	/**
 	 * {@inheritDoc}
-	 * Also stores the contained resource types and the maximum number of resources per patient,
-	 * see {@link FhirFlattener#countMaxResourcesPerPatient}.
+	 * Also stores the contained resource types, the maximum and total number of resources per patient
+	 * and the available sort paths, see {@link FhirFlattener#analyzePatientResources}.
 	 */
 	@Override
 	public void checkFileCompatibility(final LobWrapperEntity data, final FileCompatibilityEntity fileCompatibility) {
@@ -95,7 +96,10 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 
 		fileCompatibility.getCompatibleFileTypes().add(FileType.FHIR_BUNDLE);
 		fileCompatibility.setFhirResourceTypes(resourceTypes);
-		fileCompatibility.setFhirMaxResourcesPerPatient(fhirFlattener.countMaxResourcesPerPatient(entries));
+		final FhirPatientResourceStatistics statistics = fhirFlattener.analyzePatientResources(entries);
+		fileCompatibility.setFhirMaxResourcesPerPatient(statistics.maxResourcesPerPatient());
+		fileCompatibility.setFhirResourceCounts(statistics.resourceCounts());
+		fileCompatibility.setFhirSortPaths(statistics.sortPaths());
 	}
 
 	@Override

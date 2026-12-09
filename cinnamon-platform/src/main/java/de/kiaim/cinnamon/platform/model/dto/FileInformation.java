@@ -55,6 +55,32 @@ public class FileInformation {
 	@Nullable
 	private Map<String, Integer> fhirMaxResourcesPerPatient;
 
+	/**
+	 * For each resource type of the FHIR bundle that can be joined to the patient in the wide layout,
+	 * the total number of resources referencing a patient of the bundle.
+	 * Null if the file is not a FHIR bundle.
+	 */
+	@Schema(description = "For each resource type of the FHIR bundle that can be joined to the patient, " +
+	                      "the total number of resources referencing a patient of the bundle. " +
+	                      "Null if the file is not a FHIR bundle.",
+	        example = "{\"Condition\": 1, \"Observation\": 4}")
+	@Nullable
+	private Map<String, Integer> fhirResourceCounts;
+
+	/**
+	 * For each resource type of the FHIR bundle that can be joined to the patient in the wide layout,
+	 * the date and date-time elements usable as sort path, mapped to the number of resources containing them.
+	 * The paths are in the order they were first found in the bundle.
+	 * Null if the file is not a FHIR bundle.
+	 */
+	@Schema(description = "For each resource type of the FHIR bundle that can be joined to the patient, " +
+	                      "the date and date-time elements usable as sort path, " +
+	                      "mapped to the number of resources containing them. " +
+	                      "Null if the file is not a FHIR bundle.",
+	        example = "{\"Observation\": {\"effectiveDateTime\": 3, \"issued\": 1}}")
+	@Nullable
+	private Map<String, Map<String, Integer>> fhirSortPaths;
+
 	@Schema(description = "Number of attributes in the file.", example = "CSV")
 	private int numberOfAttributes;
 }

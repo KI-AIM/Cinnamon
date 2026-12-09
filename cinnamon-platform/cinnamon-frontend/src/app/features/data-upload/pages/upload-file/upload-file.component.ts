@@ -43,27 +43,34 @@ interface FhirJoinOption {
      */
     selected: boolean;
     maxCount: number;
+    /**
+     * Path of the date element to sort by, null to keep the order of the bundle.
+     */
     sortPath: string | null;
     /**
      * Maximum number of resources of this type referencing a single patient in the uploaded bundle.
      */
     maxPerPatient: number;
+    /**
+     * Total number of resources of this type referencing a patient in the uploaded bundle.
+     */
+    resourceCount: number;
+    /**
+     * Date elements present in the uploaded bundle that can be used for sorting.
+     */
+    sortPaths: FhirSortPathOption[];
 }
 
 /**
- * Date elements offered for sorting the joined resources, by resource type.
- * The first one is the default.
+ * A date element offered for sorting the joined resources.
  */
-const FHIR_SORT_PATHS: Record<string, string[]> = {
-    AllergyIntolerance: ["recordedDate", "onsetDateTime", "lastOccurrence"],
-    Condition: ["recordedDate", "onsetDateTime", "abatementDateTime"],
-    DiagnosticReport: ["effectiveDateTime", "issued"],
-    Encounter: ["period.start", "period.end"],
-    Immunization: ["occurrenceDateTime", "recorded"],
-    MedicationRequest: ["authoredOn"],
-    Observation: ["effectiveDateTime", "issued"],
-    Procedure: ["performedDateTime", "performedPeriod.start"],
-};
+interface FhirSortPathOption {
+    path: string;
+    /**
+     * Number of resources in the uploaded bundle containing the element.
+     */
+    count: number;
+}
 
 @Component({
     selector: "app-upload-file",
@@ -76,7 +83,6 @@ export class UploadFileComponent implements OnInit, OnDestroy {
     protected readonly FileType = FileType;
     protected readonly FhirTableLayout = FhirTableLayout;
     protected readonly FHIR_MAX_COUNT_LIMIT = FHIR_MAX_COUNT_LIMIT;
-    protected readonly FHIR_SORT_PATHS = FHIR_SORT_PATHS;
     protected readonly Mode = Mode;
     protected readonly Steps = Steps;
 
@@ -89,6 +95,8 @@ export class UploadFileComponent implements OnInit, OnDestroy {
     public fileConfiguration: FileConfiguration;
     protected fhirResourceTypes: string[] = [];
     protected fhirMaxResourcesPerPatient: Record<string, number> = {};
+    protected fhirResourceCounts: Record<string, number> = {};
+    protected fhirSortPaths: Record<string, Record<string, number>> = {};
     protected fhirJoinOptions: FhirJoinOption[] = [];
     protected loadingEstimation: boolean = false;
 
@@ -179,6 +187,8 @@ export class UploadFileComponent implements OnInit, OnDestroy {
                     this.fhirResourceTypes = data.fileInfo.fhirResourceTypes;
                 }
                 this.fhirMaxResourcesPerPatient = data.fileInfo.fhirMaxResourcesPerPatient ?? {};
+                this.fhirResourceCounts = data.fileInfo.fhirResourceCounts ?? {};
+                this.fhirSortPaths = data.fileInfo.fhirSortPaths ?? {};
                 this.initFhirJoinOptions();
             }),
         );
@@ -205,7 +215,7 @@ export class UploadFileComponent implements OnInit, OnDestroy {
      * Creates the options for the resource types that can be joined to the patient.
      * Keeps the settings of the current file configuration and of the previous options.
      * Unconfigured types default to the maximum number of resources per patient in the bundle
-     * and to the first offered sort path.
+     * and keep the order of the bundle.
      * @private
      */
     private initFhirJoinOptions(): void {
@@ -217,22 +227,40 @@ export class UploadFileComponent implements OnInit, OnDestroy {
 
         this.fhirJoinOptions = [...resourceTypes].sort().map(resourceType => {
             const maxPerPatient = this.fhirMaxResourcesPerPatient[resourceType] ?? 0;
+            const resourceCount = this.fhirResourceCounts[resourceType] ?? 0;
+            const sortPaths = Object.entries(this.fhirSortPaths[resourceType] ?? {})
+                .map(([path, count]) => ({path, count}));
             const joined = joinedResources.find(joined => joined.resourceType === resourceType);
             if (joined != null) {
-                return {resourceType, selected: true, maxCount: joined.maxCount, sortPath: joined.sortPath, maxPerPatient};
+                // Keep a configured sort path selectable even if the bundle does not contain it
+                if (joined.sortPath != null && !sortPaths.some(option => option.path === joined.sortPath)) {
+                    sortPaths.push({path: joined.sortPath, count: 0});
+                }
+                return {
+                    resourceType,
+                    selected: true,
+                    maxCount: joined.maxCount,
+                    sortPath: joined.sortPath,
+                    maxPerPatient,
+                    resourceCount,
+                    sortPaths,
+                };
             }
 
             const previous = this.fhirJoinOptions.find(option => option.resourceType === resourceType);
             if (previous != null) {
-                return {...previous, selected: false, maxPerPatient};
+                const sortPath = sortPaths.some(option => option.path === previous.sortPath) ? previous.sortPath : null;
+                return {...previous, selected: false, sortPath, maxPerPatient, resourceCount, sortPaths};
             }
 
             return {
                 resourceType,
                 selected: false,
                 maxCount: Math.min(Math.max(maxPerPatient, 1), FHIR_MAX_COUNT_LIMIT),
-                sortPath: FHIR_SORT_PATHS[resourceType]?.[0] ?? null,
+                sortPath: null,
                 maxPerPatient,
+                resourceCount,
+                sortPaths,
             };
         });
     }

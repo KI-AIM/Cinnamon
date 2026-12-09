@@ -87,6 +87,12 @@ public class FhirFlattener {
 	private static final Set<String> SKIPPED_PROPERTIES = Set.of("contained");
 
 	/**
+	 * Properties that are not searched for sort paths, as they do not describe the content of the resource.
+	 */
+	private static final Set<String> SKIPPED_SORT_PROPERTIES =
+			Set.of("contained", "meta", "extension", "modifierExtension");
+
+	/**
 	 * Pattern of a path segment with an optional index, e.g. {@code given[1]}.
 	 */
 	private static final Pattern SEGMENT_PATTERN = Pattern.compile("^([A-Za-z0-9_]+)(?:\\[(\\d+)])?$");
@@ -228,23 +234,30 @@ public class FhirFlattener {
 	}
 
 	/**
-	 * Counts for each resource type that can be joined to the patient, see {@link FhirPatientReferences},
-	 * the maximum number of resources referencing a single patient of the bundle.
-	 * The counts help to choose the maximum count of the joined resources in the wide layout.
-	 * Resources that do not reference a patient of the bundle are not counted,
-	 * so a type only containing such resources has a count of 0.
+	 * Analyzes the resources of each type that can be joined to the patient, see {@link FhirPatientReferences},
+	 * in a single pass over the bundle. Collects
+	 * <ul>
+	 *     <li>the maximum number of resources referencing a single patient of the bundle,
+	 *     which helps to choose the maximum count of the joined resources in the wide layout,</li>
+	 *     <li>the total number of resources referencing a patient of the bundle, and</li>
+	 *     <li>the date and date-time elements present in the resources together with the number of resources
+	 *     containing them, which can be used as sort path, see {@link #collectSortPaths}.</li>
+	 * </ul>
+	 * Resources that do not reference a patient of the bundle are not considered,
+	 * so a type only containing such resources has a count of 0 and no sort paths.
 	 *
 	 * @param entries The entries of the bundle.
-	 * @return The maximum counts by resource type, sorted by resource type.
-	 * Contains only supported types present in the bundle, empty if the bundle does not contain patients.
+	 * @return The statistics. Contain only supported types present in the bundle,
+	 * empty if the bundle does not contain patients.
 	 */
-	public Map<String, Integer> countMaxResourcesPerPatient(final List<FhirBundleEntry> entries) {
+	public FhirPatientResourceStatistics analyzePatientResources(final List<FhirBundleEntry> entries) {
 		final PatientIndex index = indexPatients(entries);
 		if (index.patients().isEmpty()) {
-			return Map.of();
+			return new FhirPatientResourceStatistics(Map.of(), Map.of(), Map.of());
 		}
 
 		final Map<String, Map<Integer, Integer>> countsByType = new TreeMap<>();
+		final Map<String, Map<String, Integer>> sortPathsByType = new TreeMap<>();
 		for (final FhirBundleEntry entry : entries) {
 			final Resource resource = entry.resource();
 			final String resourceType = resource.fhirType();
@@ -253,15 +266,26 @@ public class FhirFlattener {
 			}
 
 			final Map<Integer, Integer> counts = countsByType.computeIfAbsent(resourceType, type -> new HashMap<>());
-			FhirPatientReferences.getReference(resource)
-			                     .map(reference -> resolvePatient(reference, index.indices()))
-			                     .ifPresent(patientIndex -> counts.merge(patientIndex, 1, Integer::sum));
+			final Map<String, Integer> sortPaths =
+					sortPathsByType.computeIfAbsent(resourceType, type -> new LinkedHashMap<>());
+
+			final Integer patientIndex = FhirPatientReferences.getReference(resource)
+			                                                  .map(reference -> resolvePatient(reference,
+			                                                                                   index.indices()))
+			                                                  .orElse(null);
+			if (patientIndex != null) {
+				counts.merge(patientIndex, 1, Integer::sum);
+				collectSortPaths(resource, "", sortPaths);
+			}
 		}
 
 		final Map<String, Integer> maxCounts = new LinkedHashMap<>();
-		countsByType.forEach((type, counts) -> maxCounts.put(
-				type, counts.values().stream().mapToInt(Integer::intValue).max().orElse(0)));
-		return maxCounts;
+		final Map<String, Integer> totalCounts = new LinkedHashMap<>();
+		countsByType.forEach((type, counts) -> {
+			maxCounts.put(type, counts.values().stream().mapToInt(Integer::intValue).max().orElse(0));
+			totalCounts.put(type, counts.values().stream().mapToInt(Integer::intValue).sum());
+		});
+		return new FhirPatientResourceStatistics(maxCounts, totalCounts, new LinkedHashMap<>(sortPathsByType));
 	}
 
 	/**
@@ -623,6 +647,40 @@ public class FhirFlattener {
 		}
 
 		return current instanceof BaseDateTimeType dateTime ? dateTime.getValue() : null;
+	}
+
+	/**
+	 * Collects the paths of the date and date-time elements with a value below the given element
+	 * and increments their counts.
+	 * Repeating elements and the {@link #SKIPPED_SORT_PROPERTIES} are not searched,
+	 * so each path occurs at most once per resource and can be used as sort path, see {@link #isValidSortPath}.
+	 *
+	 * @param base      The element to search.
+	 * @param path      The path of the element relative to the resource, empty for the resource itself.
+	 * @param sortPaths The number of resources containing each path, in the order the paths were found.
+	 */
+	private static void collectSortPaths(final Base base, final String path, final Map<String, Integer> sortPaths) {
+		for (final Property property : base.children()) {
+			if (!property.hasValues() || property.getMaxCardinality() > 1 ||
+			    SKIPPED_SORT_PROPERTIES.contains(property.getName())) {
+				continue;
+			}
+
+			final Base value = property.getValues().get(0);
+			if (value == null) {
+				continue;
+			}
+
+			final String name = getElementName(property, value);
+			final String childPath = path.isEmpty() ? name : path + "." + name;
+			if (value instanceof BaseDateTimeType dateTime) {
+				if (dateTime.getValue() != null) {
+					sortPaths.merge(childPath, 1, Integer::sum);
+				}
+			} else if (!value.isPrimitive()) {
+				collectSortPaths(value, childPath, sortPaths);
+			}
+		}
 	}
 
 	/**

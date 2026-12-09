@@ -8,6 +8,7 @@ import de.kiaim.cinnamon.platform.helper.fhir.FhirColumn;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirColumnPath;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirFlattener;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirPatientReferences;
+import de.kiaim.cinnamon.platform.helper.fhir.FhirPatientResourceStatistics;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirTable;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirWideTable;
 import de.kiaim.cinnamon.test.util.ResourceHelper;
@@ -269,8 +270,8 @@ public class FhirWideFlattenerTest {
 
 	@Test
 	public void countMaxResourcesPerPatient() throws IOException {
-		final Map<String, Integer> counts = flattener.countMaxResourcesPerPatient(
-				entries(ResourceHelper.loadFhirBundleWideAsString()));
+		final Map<String, Integer> counts = flattener.analyzePatientResources(
+				entries(ResourceHelper.loadFhirBundleWideAsString())).maxResourcesPerPatient();
 
 		// p1 has three observations, the orphaned observations are not counted
 		assertEquals(Map.of("AllergyIntolerance", 1, "Condition", 1, "Encounter", 1, "Observation", 3), counts);
@@ -279,21 +280,81 @@ public class FhirWideFlattenerTest {
 	}
 
 	@Test
+	public void countResources() throws IOException {
+		final Map<String, Integer> counts = flattener.analyzePatientResources(
+				entries(ResourceHelper.loadFhirBundleWideAsString())).resourceCounts();
+
+		// Four observations reference a patient of the bundle, the orphaned observations are not counted
+		assertEquals(Map.of("AllergyIntolerance", 1, "Condition", 1, "Encounter", 1, "Observation", 4), counts);
+	}
+
+	@Test
 	public void countMaxResourcesPerPatientEdgeCases() {
 		final var orphansOnly = """
 				{"resourceType":"Bundle","type":"collection","entry":[
 				  {"resource":{"resourceType":"Patient","id":"p1"}},
 				  {"resource":{"resourceType":"Practitioner","id":"pr1"}},
-				  {"resource":{"resourceType":"Condition","id":"c1","subject":{"reference":"Patient/other"}}}
+				  {"resource":{"resourceType":"Condition","id":"c1","subject":{"reference":"Patient/other"},
+				               "onsetDateTime":"2020-01-01"}}
 				]}""";
-		assertEquals(Map.of("Condition", 0), flattener.countMaxResourcesPerPatient(entries(orphansOnly)),
+		final FhirPatientResourceStatistics orphanStatistics = flattener.analyzePatientResources(entries(orphansOnly));
+		assertEquals(Map.of("Condition", 0), orphanStatistics.maxResourcesPerPatient(),
 		             "Unsupported types are skipped, types with only orphans have a count of 0");
+		assertEquals(Map.of("Condition", 0), orphanStatistics.resourceCounts());
+		assertEquals(Map.of("Condition", Map.of()), orphanStatistics.sortPaths(),
+		             "Orphans do not contribute sort paths");
 
 		final var withoutPatients = """
 				{"resourceType":"Bundle","type":"collection","entry":[
 				  {"resource":{"resourceType":"Condition","id":"c1","subject":{"reference":"Patient/p1"}}}
 				]}""";
-		assertEquals(Map.of(), flattener.countMaxResourcesPerPatient(entries(withoutPatients)));
+		final FhirPatientResourceStatistics noPatientStatistics =
+				flattener.analyzePatientResources(entries(withoutPatients));
+		assertEquals(Map.of(), noPatientStatistics.maxResourcesPerPatient());
+		assertEquals(Map.of(), noPatientStatistics.resourceCounts());
+		assertEquals(Map.of(), noPatientStatistics.sortPaths());
+	}
+
+	@Test
+	public void collectSortPaths() throws IOException {
+		final Map<String, Map<String, Integer>> sortPaths = flattener.analyzePatientResources(
+				entries(ResourceHelper.loadFhirBundleWideAsString())).sortPaths();
+
+		// The orphaned observations are not counted
+		assertEquals(Map.of("AllergyIntolerance", Map.of(),
+		                    "Condition", Map.of("onsetDateTime", 1),
+		                    "Encounter", Map.of("period.start", 1, "period.end", 1),
+		                    "Observation", Map.of("effectiveDateTime", 4)),
+		             sortPaths);
+		assertEquals(List.of("period.start", "period.end"), List.copyOf(sortPaths.get("Encounter").keySet()),
+		             "Paths are in the order of the elements");
+
+		sortPaths.forEach((type, paths) -> paths.keySet().forEach(
+				path -> assertTrue(flattener.isValidSortPath(type, path), type + "." + path)));
+	}
+
+	@Test
+	public void collectSortPathsSkipsRepeatingAndMetadata() {
+		final var bundle = """
+				{"resourceType":"Bundle","type":"collection","entry":[
+				  {"resource":{"resourceType":"Patient","id":"p1"}},
+				  {"resource":{"resourceType":"Observation","id":"o1","status":"final",
+				               "meta":{"lastUpdated":"2024-01-01T00:00:00Z"},
+				               "extension":[{"url":"https://example.org/ext","valueDateTime":"2024-01-01"}],
+				               "subject":{"reference":"Patient/p1"},
+				               "effectivePeriod":{"start":"2024-01-01"},
+				               "issued":"2024-01-02T00:00:00Z",
+				               "component":[{"code":{"text":"c"},"valueDateTime":"2024-01-03"}]}},
+				  {"resource":{"resourceType":"Observation","id":"o2","status":"final",
+				               "subject":{"reference":"Patient/p1"},
+				               "issued":"2024-01-04T00:00:00Z"}}
+				]}""";
+
+		final Map<String, Integer> sortPaths =
+				flattener.analyzePatientResources(entries(bundle)).sortPaths().get("Observation");
+
+		assertEquals(Map.of("effectivePeriod.start", 1, "issued", 2), sortPaths,
+		             "Meta, extensions and repeating elements are skipped");
 	}
 
 	@Test

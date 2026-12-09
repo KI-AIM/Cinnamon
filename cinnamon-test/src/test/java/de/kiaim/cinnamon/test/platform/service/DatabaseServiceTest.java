@@ -182,6 +182,29 @@ class DatabaseServiceTest extends DatabaseTest {
 	}
 
 	@Test
+	void exportDataSetLongColumnNames() {
+		// Names sharing the first 63 bytes would collide in PostgreSQL, like flattened FHIR paths
+		final String prefix = "Observation[1].code.extension[0].valueCodeableConcept.coding[0]";
+		final TransformationResult transformationResult = TransformationResultTestHelper.generateTransformationResult(false);
+		for (final ColumnConfiguration column : transformationResult.getDataSet().getDataConfiguration().getConfigurations()) {
+			column.setName(prefix + "." + column.getName());
+		}
+		final ProjectEntity project = getTestProject();
+
+		assertDoesNotThrow(() -> databaseService.storeOriginalTransformationResult(transformationResult, project));
+
+		final DataSet export = assertDoesNotThrow(
+				() -> databaseService.exportDataSet(project, new ArrayList<>(), HoldOutSelector.ALL, DataSetSource.Original()));
+		assertEquals(transformationResult.getDataSet(), export, "Data sets do not match!");
+
+		final DataSet exportColumns = assertDoesNotThrow(
+				() -> databaseService.exportDataSet(project, List.of(prefix + ".column4_integer"),
+				                                    HoldOutSelector.ALL, DataSetSource.Original()));
+		assertEquals(DataType.INTEGER, exportColumns.getDataRows().get(0).getData().get(0).getDataType(),
+		             "Type of the exported column does not match!");
+	}
+
+	@Test
 	void exportDataSetColumns() {
 		final TransformationResult transformationResult = TransformationResultTestHelper.generateTransformationResult(false);
 		final ProjectEntity project = getTestProject();

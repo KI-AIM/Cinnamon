@@ -1985,7 +1985,7 @@ public class DatabaseService {
 		final List<String> quotedColumnNames = columnNames.stream().map(this::quoteColumnName)
 		                                                  .collect(Collectors.toCollection(ArrayList::new));
 		if (exportRowIndexColumn) {
-			quotedColumnNames.add("\"" + DataschemeGenerator.ROW_INDEX_NAME + "\"");
+			quotedColumnNames.add(quoteColumnName(DataschemeGenerator.ROW_INDEX_NAME));
 		}
 
 		String query = "SELECT " + String.join(",", quotedColumnNames) + " FROM " + getTableName(dataSetId) + " d";
@@ -2408,13 +2408,13 @@ public class DatabaseService {
 	}
 
 	/**
-	 * Puts the given column name to allow reserved keywords.
+	 * Converts the given column name into a quoted identifier, see {@link DataschemeGenerator#quoteColumnName}.
 	 *
 	 * @param columnName The column name.
-	 * @return The quoted name.
+	 * @return The quoted identifier.
 	 */
 	final String quoteColumnName(final String columnName) {
-		return "\"" + columnName + "\"";
+		return DataschemeGenerator.quoteColumnName(columnName);
 	}
 
 	/**

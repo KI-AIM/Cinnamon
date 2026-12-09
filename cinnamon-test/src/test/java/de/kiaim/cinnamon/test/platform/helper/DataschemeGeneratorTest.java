@@ -8,6 +8,8 @@ import de.kiaim.cinnamon.test.util.DataConfigurationTestHelper;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class DataschemeGeneratorTest {
@@ -38,6 +40,36 @@ class DataschemeGeneratorTest {
 		                        ");";
 
 		assertEquals(expected, query);
+	}
+
+	@Test
+	void toIdentifierKeepsShortNames() {
+		final String name = "a".repeat(DataschemeGenerator.MAX_IDENTIFIER_BYTES);
+		assertEquals(name, DataschemeGenerator.toIdentifier(name));
+	}
+
+	@Test
+	void toIdentifierShortensLongNamesUniquely() {
+		final String prefix = "Observation[1].code.extension[0].valueCodeableConcept.coding[0]";
+		final String code = DataschemeGenerator.toIdentifier(prefix + ".code");
+		final String system = DataschemeGenerator.toIdentifier(prefix + ".system");
+
+		assertNotEquals(code, system, "Names with a common prefix must not collide!");
+		assertTrue(code.length() <= DataschemeGenerator.MAX_IDENTIFIER_BYTES);
+		assertTrue(code.startsWith("Observation[1].code.extension[0]"));
+		assertEquals(code, DataschemeGenerator.toIdentifier(prefix + ".code"), "Identifier must be deterministic!");
+	}
+
+	@Test
+	void toIdentifierDoesNotSplitMultibyteCharacters() {
+		final String identifier = DataschemeGenerator.toIdentifier("\u00e4".repeat(40));
+		assertTrue(identifier.getBytes(StandardCharsets.UTF_8).length <= DataschemeGenerator.MAX_IDENTIFIER_BYTES);
+		assertTrue(identifier.matches("^\u00e4+_[0-9a-f]{16}$"), identifier);
+	}
+
+	@Test
+	void quoteColumnNameEscapesQuotes() {
+		assertEquals("\"a\"\"b\"", DataschemeGenerator.quoteColumnName("a\"b"));
 	}
 
 	@Test

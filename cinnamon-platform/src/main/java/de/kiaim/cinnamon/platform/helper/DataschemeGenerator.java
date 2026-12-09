@@ -5,7 +5,11 @@ import de.kiaim.cinnamon.model.configuration.data.attributes.DataConfiguration;
 import de.kiaim.cinnamon.platform.exception.BadDataConfigurationException;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 
 @Service
@@ -13,6 +17,16 @@ public class DataschemeGenerator {
 
 	public static final String HOLD_OUT_FLAG_NAME = "is_hold_out";
 	public static final String ROW_INDEX_NAME = "row_index";
+
+	/**
+	 * Maximum length of identifiers in bytes. PostgreSQL silently truncates longer identifiers (NAMEDATALEN - 1).
+	 */
+	public static final int MAX_IDENTIFIER_BYTES = 63;
+
+	/**
+	 * Number of hex characters of the hash appended to shortened identifiers.
+	 */
+	private static final int HASH_LENGTH = 16;
 
 	/**
 	 * Creates a statement to create a table with the given name in the database based on the given DataConfiguration.
@@ -73,7 +87,62 @@ public class DataschemeGenerator {
 	}
 
 	private String createColumnString(final String columnName, final String dataType) {
-		return "\"" + columnName + "\" " + dataType;
+		return quoteColumnName(columnName) + " " + dataType;
+	}
+
+	/**
+	 * Converts the column name into a quoted SQL identifier.
+	 * Must be used for every reference to a column of a data set table.
+	 *
+	 * @param columnName The column name.
+	 * @return The quoted identifier, see {@link #toIdentifier}.
+	 */
+	public static String quoteColumnName(final String columnName) {
+		return "\"" + toIdentifier(columnName).replace("\"", "\"\"") + "\"";
+	}
+
+	/**
+	 * Converts the column name into the identifier of the database column.
+	 * Names within {@link #MAX_IDENTIFIER_BYTES} are kept.
+	 * PostgreSQL truncates longer names, so names with a common prefix would collide,
+	 * e.g. the flattened FHIR paths {@code ...coding[0].code} and {@code ...coding[0].system}.
+	 * Therefore, longer names are shortened and suffixed with a hash of the full name.
+	 *
+	 * @param columnName The column name.
+	 * @return The identifier of at most {@link #MAX_IDENTIFIER_BYTES} bytes.
+	 */
+	public static String toIdentifier(final String columnName) {
+		final byte[] bytes = columnName.getBytes(StandardCharsets.UTF_8);
+		if (bytes.length <= MAX_IDENTIFIER_BYTES) {
+			return columnName;
+		}
+
+		final String hash = HexFormat.of().formatHex(sha256(bytes)).substring(0, HASH_LENGTH);
+		final int maxPrefixBytes = MAX_IDENTIFIER_BYTES - HASH_LENGTH - 1;
+
+		// Truncate at code point boundaries, so multibyte characters are not split
+		final StringBuilder prefix = new StringBuilder();
+		int prefixBytes = 0;
+		for (int i = 0; i < columnName.length(); ) {
+			final int codePoint = columnName.codePointAt(i);
+			final int length = new String(Character.toChars(codePoint)).getBytes(StandardCharsets.UTF_8).length;
+			if (prefixBytes + length > maxPrefixBytes) {
+				break;
+			}
+			prefix.appendCodePoint(codePoint);
+			prefixBytes += length;
+			i += Character.charCount(codePoint);
+		}
+
+		return prefix + "_" + hash;
+	}
+
+	private static byte[] sha256(final byte[] bytes) {
+		try {
+			return MessageDigest.getInstance("SHA-256").digest(bytes);
+		} catch (final NoSuchAlgorithmException e) {
+			throw new IllegalStateException("SHA-256 is not available", e);
+		}
 	}
 
 }

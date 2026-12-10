@@ -5,6 +5,7 @@ import cloudpickle
 import pandas as pd
 
 from synthcity.plugins import Plugins
+from synthetic_tabular_data_generator.algorithms.ctgan import fit_capturing_generator_loss
 from synthetic_tabular_data_generator.tabular_data_synthesizer import TabularDataSynthesizer
 
 
@@ -67,9 +68,9 @@ class DpganSynthesizer(TabularDataSynthesizer):
         """Create the synthcity plugin instance."""
         self.synthesizer = Plugins().get("dpgan", **self._model_kwargs)
 
-    def _fit(self) -> None:
-        """Fit the synthesizer to the dataset."""
-        self.synthesizer.fit(self.dataset)
+    def _fit(self) -> Optional[float]:
+        """Fit the synthesizer and return the final-epoch generator loss."""
+        return fit_capturing_generator_loss(self.synthesizer, self.dataset, "dpgan")
 
     def _sample(self) -> pd.DataFrame:
         """Generate synthetic samples."""

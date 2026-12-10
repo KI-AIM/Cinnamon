@@ -1,0 +1,29 @@
+# Continuous search space for TabDDPM.
+#
+# Only parameters that synthesizer_config/ddpm.yaml exposes are tuned; every
+# other knob keeps the default the platform sends. See PARAMETER_RANGES.md.
+#
+# Depth and width follow Kotelnikov et al. 2023 (ICML), whose reported search
+# space covers MLPs of 2-8 layers and widths up to 1024; remaining reference
+# values come from synthcity 0.2.11 plugin_ddpm (n_iter 1000, batch 1024,
+# num_timesteps 1000, dim_embed 128).
+#
+# Not tuned on purpose:
+#   * dropout -- synthesizer_config/ddpm.yaml does not expose it, so it stays
+#     at the default ddpm.py falls back to (0.0).
+#   * model_type -- exposed, but with a single allowed value ("mlp"), so it is
+#     a constant rather than a search dimension.
+#
+# dim_embed is categorical, not an interval: TimeStepEmbedding rejects odd
+# values (synthcity/core/models/tabular_ddpm/modules.py:38) and an odd draw
+# would surface as a silently pruned trial.
+model_parameter:
+  scheduler:          [cosine] # like paper
+  gaussian_loss_type: [mse] # like paper
+  dim_embed:          [32, 64, 128, 256]
+  n_layers_hidden:    {min: 2, max: 8, type: int}
+  n_units_hidden:     {min: 128, max: 1024, type: int}
+model_fitting:
+  batch_size:    {min: 128, max: 734, type: int}
+  max_iters:     {min: 1000, max: 10000, type: int} # this is epoch not the number of iterations (like budget in paper)
+  num_timesteps: {min: 100, max: 1000, type: int}

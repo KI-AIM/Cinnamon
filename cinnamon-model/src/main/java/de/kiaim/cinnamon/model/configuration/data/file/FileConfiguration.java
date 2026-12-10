@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
 
 @Schema(description = "Metadata describing the type of the uploaded data.")
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@JsonPropertyOrder({"fileType", "csvFileConfiguration", "xlsxFileConfiguration", "fhirFileConfiguration"})
+@JsonPropertyOrder({"fileType", "csvFileConfiguration", "xlsxFileConfiguration", "fhirBundleFileConfiguration"})
 @FileConfigurationSet
 @Getter
 @Setter
@@ -46,11 +46,11 @@ public class FileConfiguration implements ConfigurationDTO {
 
 	/**
 	 * Configuration specific for FHIR bundles.
-	 * Must be set if {@link #fileType} is set to {@link FileType#FHIR}.
+	 * Must be set if {@link #fileType} is set to {@link FileType#FHIR_BUNDLE}.
 	 */
 	@Schema(description = "Configuration specific for FHIR bundles.")
 	@Nullable
-	private FhirFileConfiguration fhirFileConfiguration;
+	private FhirBundleFileConfiguration fhirBundleFileConfiguration;
 
 	/**
 	 * {@inheritDoc}

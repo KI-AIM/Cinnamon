@@ -8,6 +8,7 @@ package de.kiaim.cinnamon.model.enumeration;
 public enum HandleConfigOnlyStrategy {
 	/**
 	 * Throw an error if there are attributes in the configuration that are not present in the imported dataset.
+	 * The error is thrown when storing the dataset, so mismatches can be resolved by the user beforehand.
 	 */
 	ERROR,
 	/**

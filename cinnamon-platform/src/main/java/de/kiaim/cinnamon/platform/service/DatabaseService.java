@@ -232,13 +232,15 @@ public class DatabaseService {
 
 	/**
 	 * Stores the given import configuration and associates it with the original data of the given project.
-	 *
-	 * @param project                The project of which the import configuration should be stored.
+	 * <p>
 	 * If the file is already available, the attributes are matched against the data,
 	 * see {@link #matchAttributes(ProjectEntity)}.
+	 * Mismatches do not cause an error, so they can be resolved by the user.
+	 * The {@link HandleConfigOnlyStrategy#ERROR} and {@link HandleDataOnlyStrategy#ERROR} strategies are enforced
+	 * when storing the dataset, see {@link #storeOriginalDataset(ProjectEntity)}.
 	 *
+	 * @param project                The project of which the import configuration should be stored.
 	 * @param importConfigurationDTO The import configuration to be stored.
-	 * @throws BadDataConfigurationException    If the attributes do not match and the import configuration forbids it.
 	 * @throws BadDataSetIdException            If the dataset is already stored.
 	 * @throws InternalIOException              If reading the file failed.
 	 * @throws InternalMissingHandlingException If no processor for the file type of the file could be found.
@@ -247,8 +249,7 @@ public class DatabaseService {
 	public void storeImportConfiguration(
 			final ProjectEntity project,
 			final ImportConfigurationDTO importConfigurationDTO
-	) throws BadDataConfigurationException, BadDataSetIdException, InternalIOException,
-			         InternalMissingHandlingException {
+	) throws BadDataSetIdException, InternalIOException, InternalMissingHandlingException {
 		throwIfStored(project.getOriginalData().getDataSet());
 
 		final var entity = project.getOriginalData().getImportConfiguration();
@@ -261,8 +262,7 @@ public class DatabaseService {
 		                                    : new ArrayList<>(importConfigurationDTO.getAttributes()));
 		entity.setDataConfiguration(dataConfiguration);
 
-		final var results = matchAttributes(project);
-		throwOnAttributeMismatch(project, results);
+		matchAttributes(project);
 
 		projectRepository.save(project);
 		log.debug("Stored import configuration");
@@ -758,7 +758,7 @@ public class DatabaseService {
 	 * If {@link HandleDataOnlyStrategy#ESTIMATE_CONFIG} is selected, configurations for those attributes are estimated.
 	 * <p>
 	 * Does not enforce the {@link HandleConfigOnlyStrategy#ERROR} and {@link HandleDataOnlyStrategy#ERROR} strategies,
-	 * see {@link #throwOnAttributeMismatch(ProjectEntity, List)}.
+	 * see {@link #throwOnAttributeMismatch(ProjectEntity)}.
 	 * Does nothing if the file, the file configuration, or the data configuration is not available.
 	 *
 	 * @param project The project of which the attributes should be matched.
@@ -892,23 +892,28 @@ public class DatabaseService {
 	}
 
 	/**
-	 * Throws an exception if the given matching results contain mismatches that are not allowed by the import configuration.
+	 * Throws an exception if the current attribute matching of the original data contains mismatches
+	 * that are not allowed by the import configuration.
+	 * Attributes only present in the configuration are the unmatched attributes of the import configuration,
+	 * attributes only present in the data are determined by {@link #getDataOnlyAttributes(ProjectEntity)}.
 	 *
 	 * @param project The project containing the import configuration.
-	 * @param results The results of {@link #matchAttributes(ProjectEntity)}.
 	 * @throws BadDataConfigurationException If the mismatches are not allowed.
 	 */
-	private void throwOnAttributeMismatch(final ProjectEntity project, final List<AttributeMatchingResult> results)
-			throws BadDataConfigurationException {
+	private void throwOnAttributeMismatch(final ProjectEntity project) throws BadDataConfigurationException {
 		final ImportConfigurationEntity importConfiguration = project.getOriginalData().getImportConfiguration();
 		final Set<AttributeMatchingResult> errors = new HashSet<>();
-		for (final AttributeMatchingResult result : results) {
-			if ((result.getOutcome() == AttributeMatchOutcome.CONFIG_ONLY &&
-			     importConfiguration.getHandleConfigOnly() == HandleConfigOnlyStrategy.ERROR) ||
-			    (result.getOutcome() == AttributeMatchOutcome.DATA_ONLY &&
-			     importConfiguration.getHandleDataOnly() == HandleDataOnlyStrategy.ERROR)) {
-				errors.add(result);
+
+		if (importConfiguration.getHandleConfigOnly() == HandleConfigOnlyStrategy.ERROR &&
+		    importConfiguration.getUnmatchedAttributes() != null) {
+			for (final ColumnConfiguration attribute : importConfiguration.getUnmatchedAttributes().getConfigurations()) {
+				errors.add(new AttributeMatchingResult(attribute.getIndex(), attribute.getName(),
+				                                       AttributeMatchOutcome.CONFIG_ONLY));
 			}
+		}
+
+		if (importConfiguration.getHandleDataOnly() == HandleDataOnlyStrategy.ERROR) {
+			errors.addAll(getDataOnlyAttributes(project));
 		}
 
 		if (!errors.isEmpty()) {
@@ -933,6 +938,7 @@ public class DatabaseService {
 	 * @param project The project to update.
 	 * @throws BadArgumentException                If the given configurations are invalid.
 	 * @throws BadDataConfigurationException       If the number of attributes does not match with the stored data configuration.
+	 *                                             If the attributes do not match and the import configuration forbids it.
 	 * @throws BadDatasetException                 If the data file could not be converted into a table.
 	 * @throws BadDataSetIdException               If the dataset is already confirmed.
 	 * @throws BadStateException                   If the file or any configuration are not available.
@@ -964,6 +970,7 @@ public class DatabaseService {
 			throw new BadStateException(BadStateException.NO_ORIGINAL_DATA_CONFIGURATION,
 			                            "Storing the dataset requires the attributes to be configured!");
 		}
+		throwOnAttributeMismatch(project);
 
 		// Store the dataset
 		final DataProcessor dataProcessor = dataProcessorService.getDataProcessor(fileConfiguration.getFileType());

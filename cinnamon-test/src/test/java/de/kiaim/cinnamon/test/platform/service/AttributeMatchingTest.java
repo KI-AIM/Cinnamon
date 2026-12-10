@@ -137,14 +137,19 @@ class AttributeMatchingTest extends DatabaseTest {
 	}
 
 	@Test
-	void configOnlyError() {
+	void configOnlyError() throws ApiException {
 		final List<ColumnConfiguration> attributes = estimatedAttributes();
 		attributes.add(new ColumnConfiguration(6, "extra", DataType.STRING, DataScale.NOMINAL, new ArrayList<>()));
 
+		// The mismatch is allowed during the import, so it can be resolved by the user
+		databaseService.storeImportConfiguration(testProject, importConfiguration(
+				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.ERROR,
+				HandleDataOnlyStrategy.ERROR));
+		assertEquals(List.of("extra"),
+		             names(databaseService.getAttributeImportOverview(getTestProject()).getConfigOnlyAttributes()));
+
 		final var exception = assertThrows(BadDataConfigurationException.class,
-		                                   () -> databaseService.storeImportConfiguration(testProject, importConfiguration(
-				                                   attributes, AttributeMatchingStrategy.NAME,
-				                                   HandleConfigOnlyStrategy.ERROR, HandleDataOnlyStrategy.ERROR)));
+		                                   () -> databaseService.storeOriginalDataset(getTestProject()));
 		assertEquals(ApiException.assembleErrorCode(ApiException.BAD_REQUEST,
 		                                            BadDataConfigurationException.DATA_CONFIGURATION,
 		                                            BadDataConfigurationException.ATTRIBUTE_MISMATCH),
@@ -152,14 +157,48 @@ class AttributeMatchingTest extends DatabaseTest {
 	}
 
 	@Test
-	void dataOnlyError() {
+	void dataOnlyError() throws ApiException {
 		final List<ColumnConfiguration> attributes = estimatedAttributes();
 		attributes.remove(5);
 
+		databaseService.storeImportConfiguration(testProject, importConfiguration(
+				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.IGNORE,
+				HandleDataOnlyStrategy.ERROR));
+		assertEquals(1, databaseService.getAttributeImportOverview(getTestProject()).getDataOnlyAttributes().size());
+
 		assertThrows(BadDataConfigurationException.class,
-		             () -> databaseService.storeImportConfiguration(testProject, importConfiguration(
-				             attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.IGNORE,
-				             HandleDataOnlyStrategy.ERROR)));
+		             () -> databaseService.storeOriginalDataset(getTestProject()));
+	}
+
+	@Test
+	void mismatchResolvedBeforeStoring() throws ApiException {
+		final List<ColumnConfiguration> attributes = estimatedAttributes();
+		attributes.remove(5);
+		attributes.add(new ColumnConfiguration(6, "extra", DataType.STRING, DataScale.NOMINAL, new ArrayList<>()));
+
+		databaseService.storeImportConfiguration(testProject, importConfiguration(
+				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.ERROR,
+				HandleDataOnlyStrategy.ERROR));
+
+		// Resolve the mismatch: configure the missing attribute and drop the unmatched one
+		final AttributeMatchingRequest request = new AttributeMatchingRequest();
+		request.setAttributes(estimatedAttributes());
+		request.setUnmatchedAttributes(List.of());
+		databaseService.storeAttributeMatching(getTestProject(), request);
+
+		assertNotNull(databaseService.storeOriginalDataset(getTestProject()));
+	}
+
+	@Test
+	void ignoredConfigOnlyAllowsStoring() throws ApiException {
+		final List<ColumnConfiguration> attributes = estimatedAttributes();
+		attributes.add(new ColumnConfiguration(6, "extra", DataType.STRING, DataScale.NOMINAL, new ArrayList<>()));
+
+		databaseService.storeImportConfiguration(testProject, importConfiguration(
+				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.IGNORE,
+				HandleDataOnlyStrategy.ERROR));
+
+		assertNotNull(databaseService.storeOriginalDataset(getTestProject()));
 	}
 
 	@Test

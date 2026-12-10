@@ -196,6 +196,15 @@ export class ProjectExportComponent implements OnInit, AfterViewInit {
     }
 
     /**
+     * Checks if the report can be exported.
+     * The report only requires the confirmed dataset, sections of steps that did not finish are left out.
+     * @protected
+     */
+    protected isReportAvailable(): boolean {
+        return this.statusService.isStepCompleted(Steps.VALIDATION);
+    }
+
+    /**
      * Checks if the statuses of both stages are equal.
      * @param stageA Stage to be compared.
      * @param stageB Stage to be compared.

@@ -18,9 +18,16 @@ export class ChartComponent implements OnInit, OnChanges {
     protected zoomInstance: EChartsType | null = null;
     protected zoom: EChartsCoreOption | null = null;
 
+    /**
+     * Resolves once the chart has finished its first render, including animations.
+     */
+    private readonly renderedPromise: Promise<void>;
+    private resolveRendered: () => void;
+
     constructor(
         protected statisticsService: StatisticsService,
     ) {
+        this.renderedPromise = new Promise(resolve => this.resolveRendered = resolve);
     }
 
     ngOnInit() {
@@ -33,10 +40,20 @@ export class ChartComponent implements OnInit, OnChanges {
 
     protected onChartInit(event: EChartsType) {
         this.chartInstances = event;
+        event.on('finished', () => this.resolveRendered());
         this.afterChartInit();
     }
 
+    /**
+     * Returns a promise that resolves once the chart has been rendered completely.
+     * Used to wait for all charts before converting them into images for the report.
+     */
+    public whenRendered(): Promise<void> {
+        return this.renderedPromise;
+    }
+
     protected afterChartInit(): void {
+        // Overwritten by chart implementations
     }
 
     protected onZoomInit(event: EChartsType) {
@@ -45,6 +62,7 @@ export class ChartComponent implements OnInit, OnChanges {
     }
 
     protected afterZoomInit(): void {
+        // Overwritten by chart implementations
     }
 
     protected createChartOptions(): EChartsCoreOption {
@@ -58,22 +76,6 @@ export class ChartComponent implements OnInit, OnChanges {
                 backgroundColor: '#fff',
             })
             : null;
-    }
-
-    private downloadGraph() {
-        const imageUrl = this.chartInstances.getDataURL({
-            type: 'jpeg',
-            pixelRatio: 2,
-            backgroundColor: '#fff',
-        });
-        this.downloadImage(imageUrl);
-    }
-
-    private downloadImage(dataUrl: string): void {
-        const a = document.createElement('a');
-        a.href = dataUrl;
-        a.download = '-mean.jpeg';
-        a.click();
     }
 
     /**
@@ -135,7 +137,7 @@ export class ChartComponent implements OnInit, OnChanges {
      * @return The chart name.
      * @protected
      */
-    protected createChartName(chart: string, data: StatisticsData<any>, config: ColumnConfiguration | null, labels: StatisticsData<string>): string {
+    protected createChartName(chart: string, data: StatisticsData<unknown>, config: ColumnConfiguration | null, labels: StatisticsData<string>): string {
         let chartName = "";
 
         if (data.real) {

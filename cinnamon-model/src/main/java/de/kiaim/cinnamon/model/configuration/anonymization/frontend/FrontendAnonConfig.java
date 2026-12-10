@@ -23,12 +23,12 @@ public class FrontendAnonConfig {
     private List<FrontendPrivacyModelConfig> privacyModels;
     private List<FrontendAttributeConfig> attributeConfiguration;
     /**
-     * Optional settings for a text-anonymization worker. The ARX-based module
-     * does not use these values, but retaining them lets the platform forward
-     * one anonymization configuration to both workers.
+     * Optional PII/sensitive settings for a text-anonymization worker. The
+     * ARX-based module does not use these values, but retaining them lets the
+     * platform forward one anonymization configuration to both workers.
      */
     @Nullable
-    private Map<String, Object> textAnonymizationConfiguration;
+    private Map<String, Object> textAnonymizationConfigurations;
 
     public FrontendAttributeConfig getAttributeConfigByIndex(int index) {
         return attributeConfiguration.stream()

@@ -35,9 +35,19 @@ public class AttributeMatchingRequest {
 	private List<ColumnConfiguration> attributes = new ArrayList<>();
 
 	/**
-	 * Configurations of attributes that are not matched to the data and are ignored.
+	 * Configurations of attributes that are not matched to the data.
+	 * Their presence defines whether they cause an error when storing the dataset.
 	 */
-	@Schema(description = "Configurations of attributes that are not matched to the data and are ignored.")
+	@Schema(description = "Configurations of attributes that are not matched to the data. Their presence defines whether they cause an error when storing the dataset.")
 	@NotNull
 	private List<ColumnConfiguration> unmatchedAttributes = new ArrayList<>();
+
+	/**
+	 * Indices of the attributes in the data that are not imported.
+	 * The configuration of an ignored attribute can be contained in {@link #attributes}.
+	 * Takes precedence over the presence of the configurations in {@link #attributes}.
+	 */
+	@Schema(description = "Indices of the attributes in the data that are not imported. The configuration of an ignored attribute can be contained in attributes.")
+	@NotNull
+	private List<Integer> ignoredAttributes = new ArrayList<>();
 }

@@ -9,11 +9,21 @@ import { Configuration } from "./configuration";
 import { Type, Transform, plainToInstance } from "class-transformer";
 import { DataScale } from "./data-scale";
 
+/**
+ * Whether an attribute configuration of the import configuration must match an attribute in the data
+ * and whether the matched attribute is imported.
+ */
+export type AttributePresence = 'REQUIRED' | 'OPTIONAL' | 'IGNORED';
+
 export class ColumnConfiguration {
     index: number;
     name: string;
     type: DataType;
     scale: DataScale;
+    /**
+     * Only used by the import configuration. If not set, handleConfigOnly decides whether the configuration is required.
+     */
+    presence?: AttributePresence | null;
 
     @Transform(transformConfigurations, { toClassOnly: true })
     @Type(() => Configuration)

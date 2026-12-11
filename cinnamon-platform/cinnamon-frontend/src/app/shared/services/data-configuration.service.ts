@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { ProjectService } from "@shared/services/project.service";
 import { DataConfiguration } from '../model/data-configuration';
 import { HttpClient } from '@angular/common/http';
-import { filter, map, Observable, ReplaySubject, switchMap, take } from 'rxjs';
+import { filter, map, Observable, ReplaySubject, switchMap, take, tap } from 'rxjs';
 import { plainToInstance } from 'class-transformer';
 import { ConfigurationService } from './configuration.service';
 import { ConfigurationRegisterData } from '../model/configuration-register-data';
@@ -27,16 +27,11 @@ export class DataConfigurationService {
     private attributeMatchingSubject: ReplaySubject<AttributeImportOverview>;
     private fetched: boolean = false;
 
-    public localDataConfiguration: DataConfiguration | null = null;
     public localDataSetConfiguration: DataSetConfiguration | null = null;
     /**
-     * Local state of the attributes only present in the configuration, null if not modified.
+     * Local state of the attribute matching, null if not modified.
      */
-    public localConfigOnlyAttributes: ColumnConfiguration[] | null = null;
-    /**
-     * Local state of the attributes only present in the data, null if not modified.
-     */
-    public localDataOnlyAttributes: MissingAttribute[] | null = null;
+    public localAttributeMatching: LocalAttributeMatching | null = null;
     /**
      * Confidences of the estimation indexed by the attribute index.
      */
@@ -71,13 +66,21 @@ export class DataConfigurationService {
     }
 
     /**
-     * Configuration of the attributes matched to the data stored on the server.
+     * Configuration of the imported dataset stored on the server.
+     * Only contains the attributes that are not ignored, the index refers to the column in the dataset.
      */
     public get dataConfiguration$(): Observable<DataConfiguration> {
         return this.attributeMatching$.pipe(
             map(overview => {
+                const ignored = new Set(overview.ignoredAttributes);
                 const dataConfiguration = new DataConfiguration();
-                dataConfiguration.configurations = overview.importConfiguration.attributes;
+                dataConfiguration.configurations = overview.importConfiguration.attributes
+                    .filter(attribute => !ignored.has(attribute.index))
+                    .map((attribute, index) => {
+                        const configuration = Object.assign(new ColumnConfiguration(), attribute, {index: index});
+                        delete configuration.presence;
+                        return configuration;
+                    });
                 return dataConfiguration;
             }),
         );
@@ -110,28 +113,38 @@ export class DataConfigurationService {
      * Must be called after the configuration on the server has changed, e.g., after an estimation or an import.
      */
     public reset() {
-        this.localDataConfiguration = null;
-        this.localConfigOnlyAttributes = null;
-        this.localDataOnlyAttributes = null;
+        this.localAttributeMatching = null;
         this.confidence = null;
         this.fetch();
     }
 
     /**
      * Replaces the attribute matching stored on the server.
-     * @param attributes The configurations of the attributes matched to the data.
-     * @param unmatchedAttributes The configurations of the attributes that are ignored.
+     * @param attributes The configurations of the attributes matched to the data, including ignored attributes.
+     * @param unmatchedAttributes The configurations that do not match any attribute in the data,
+     * their presence defines whether they are required.
+     * @param ignoredAttributes The indices of the attributes in the data that are not imported.
      */
     public storeAttributeMatching(
         attributes: ColumnConfiguration[],
         unmatchedAttributes: ColumnConfiguration[],
+        ignoredAttributes: number[],
     ): Observable<AttributeImportOverview> {
         return this.projectService.projectIdRequiredOnce$.pipe(
             switchMap(projectId => this.httpClient.put<AttributeImportOverview>(
                 this.baseUrl(projectId) + "/matching",
-                {attributes: attributes, unmatchedAttributes: unmatchedAttributes},
+                {
+                    attributes: attributes,
+                    unmatchedAttributes: unmatchedAttributes,
+                    ignoredAttributes: ignoredAttributes,
+                },
             )),
             map(value => plainToInstance(AttributeImportOverview, value)),
+            tap(overview => {
+                this.localAttributeMatching = null;
+                this.fetched = true;
+                this.attributeMatchingSubject.next(overview);
+            }),
         );
     }
 
@@ -175,4 +188,30 @@ export class DataConfigurationService {
 export class DataSetConfiguration {
     holdOutSplitPercentage: number;
     createHoldOutSplit: boolean;
+}
+
+/**
+ * Local, not yet stored state of the attribute matching.
+ */
+export class LocalAttributeMatching {
+    /**
+     * Configurations of the attributes matched to the data.
+     */
+    attributes: ColumnConfiguration[] = [];
+    /**
+     * Attributes only present in the data.
+     */
+    dataOnlyAttributes: MissingAttribute[] = [];
+    /**
+     * Configurations of the attributes only present in the data, aligned with {@link dataOnlyAttributes}.
+     */
+    dataOnlyConfigurations: ColumnConfiguration[] = [];
+    /**
+     * Attributes only present in the configuration.
+     */
+    configOnlyAttributes: ColumnConfiguration[] = [];
+    /**
+     * Indices of the ignored attributes in the data.
+     */
+    ignoredAttributes: number[] = [];
 }

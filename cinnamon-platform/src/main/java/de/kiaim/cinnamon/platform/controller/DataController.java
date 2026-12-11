@@ -31,6 +31,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Objects;
+
 
 @RestController
 @RequestMapping("/api/project/{projectId}/data")
@@ -380,7 +382,7 @@ public class DataController {
 	             produces = {MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_YAML_VALUE})
 	public ResponseEntity<Object> storeData(
 			@PathVariable final String projectId,
-			@Valid final StoreDataConfigurationRequest request,
+			@Valid final StoreDataRequest request,
 			@AuthenticationPrincipal UserEntity user
 	) throws ApiException {
 		return handleRequest(projectId, RequestType.STORE_DATE_SET, request.getConfiguration(), null, user);
@@ -625,17 +627,19 @@ public class DataController {
 				result = databaseService.exportDataConfiguration(projectEntity, dataSetSource);
 			}
 			case STORE_CONFIG -> {
-				databaseService.storeOriginalDataConfiguration(configuration, projectEntity);
+				databaseService.storeOriginalDataConfiguration(Objects.requireNonNull(configuration), projectEntity);
 				result = null;
 			}
 			case STORE_DATE_SET -> {
 				// Delete the existing dataset
 				databaseService.deleteOriginalDataset(projectEntity);
 
-				// Store configuration
+				// Store configuration if given, otherwise the stored attribute matching is used
 				// It is important to validate and store the configuration,
 				// as configurations stored previously from the upload could be invalid
-				databaseService.storeOriginalDataConfiguration(configuration, projectEntity);
+				if (configuration != null) {
+					databaseService.storeOriginalDataConfiguration(configuration, projectEntity);
+				}
 
 				// Store data set
 				result = databaseService.storeOriginalDataset(projectEntity);

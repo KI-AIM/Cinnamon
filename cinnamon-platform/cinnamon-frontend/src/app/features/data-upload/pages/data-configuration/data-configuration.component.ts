@@ -14,8 +14,12 @@ import { LockedInformation, StateManagementService } from "@core/services/state-
 import { noSpaceValidator } from "@shared/directives/no-space-validator.directive";
 import { ConfigurationInputDefinition } from "@shared/model/configuration-input-definition";
 import { ConfigurationInputType } from "@shared/model/configuration-input-type";
-import { AttributeImportOverview, MissingAttribute } from "@shared/model/attribute-import-overview";
-import { ColumnConfiguration } from "@shared/model/column-configuration";
+import {
+    AttributeImportOverview,
+    ImportConfiguration,
+    MissingAttribute
+} from "@shared/model/attribute-import-overview";
+import { AttributePresence, ColumnConfiguration } from "@shared/model/column-configuration";
 import { DataScale, DataScaleMetadata } from "@shared/model/data-scale";
 import { DataType } from "@shared/model/data-type";
 import { DateFormatConfiguration } from "@shared/model/date-format-configuration";
@@ -28,11 +32,15 @@ import { TextLanguageConfiguration } from "@shared/model/text-language-configura
 import { ErrorHandlingService } from "@shared/services/error-handling.service";
 import { StatusService } from "@shared/services/status.service";
 import { plainToInstance } from 'class-transformer';
-import { combineLatest, debounceTime, distinctUntilChanged, map, Observable, of, switchMap, tap } from "rxjs";
+import { combineLatest, debounceTime, distinctUntilChanged, map, merge, Observable, of, switchMap, tap } from "rxjs";
 import { Steps } from 'src/app/core/enums/steps';
 import { DataConfiguration } from 'src/app/shared/model/data-configuration';
 import { FileType } from 'src/app/shared/model/file-configuration';
-import { DataConfigurationService, DataSetConfiguration } from 'src/app/shared/services/data-configuration.service';
+import {
+    DataConfigurationService,
+    DataSetConfiguration,
+    LocalAttributeMatching
+} from 'src/app/shared/services/data-configuration.service';
 import { DataService } from 'src/app/shared/services/data.service';
 import { LoadingService } from 'src/app/shared/services/loading.service';
 import {
@@ -55,13 +63,27 @@ export class DataConfigurationComponent implements OnInit {
     protected isAdvanceConfigurationExpanded: boolean = false;
 
     /**
-     * Attributes only present in the configuration, they are ignored.
+     * Form for the attributes only present in the data, aligned with {@link dataOnlyAttributes}.
+     */
+    protected dataOnlyForm: FormGroup;
+
+    /**
+     * Attributes only present in the configuration.
+     * Must be assigned or discarded if they are required, see {@link isRequired}.
      */
     protected configOnlyAttributes: ColumnConfiguration[] = [];
     /**
-     * Attributes only present in the data, they must be configured before confirming.
+     * Attributes only present in the data, they must be configured or ignored before confirming.
      */
     protected dataOnlyAttributes: MissingAttribute[] = [];
+    /**
+     * Indices of the attributes in the data that are not imported.
+     */
+    protected ignoredAttributes = new Set<number>();
+    /**
+     * Handling of attributes only present in the configuration.
+     */
+    protected handleConfigOnly: ImportConfiguration['handleConfigOnly'] = 'ERROR';
 
     protected pageData$: Observable<{
         dataConfiguration: DataConfiguration,
@@ -123,26 +145,19 @@ export class DataConfigurationComponent implements OnInit {
             switchMap(value => {
                 return this.configuration.attributeMatching$.pipe(
                     map(overview => {
-                        this.initAttributeMatching(overview);
+                        this.fileType = value.fileType;
+                        this.initAttributeMatching(overview, value.fileType);
+
+                        // Show errors on page load
+                        this.markIgnoredUntouched();
+
+                        merge(this.attributeConfigurationForm.valueChanges, this.dataOnlyForm.valueChanges).pipe(
+                            debounceTime(300),
+                        ).subscribe(() => this.saveLocalState());
+
                         const dataConfiguration = new DataConfiguration();
                         dataConfiguration.configurations = overview.importConfiguration.attributes;
                         return dataConfiguration;
-                    }),
-                    tap(dataConfiguration => {
-                        this.fileType = value.fileType;
-                        if (this.configuration.localDataConfiguration !== null) {
-                            this.attributeConfigurationForm = this.createAttributeConfigurationForm(this.configuration.localDataConfiguration, value.fileType);
-                        } else {
-                            this.setEmptyColumnNames(dataConfiguration);
-                            this.attributeConfigurationForm = this.createAttributeConfigurationForm(dataConfiguration, value.fileType);
-                        }
-
-                        // Show errors on page load
-                        this.attributeConfigurationForm.markAllAsTouched();
-
-                        this.attributeConfigurationForm.valueChanges.pipe(debounceTime(300), distinctUntilChanged()).subscribe(value1 => {
-                            this.configuration.localDataConfiguration = plainToInstance(DataConfiguration, value1);
-                        });
                     }),
                     map(dataConfiguration => {
                         return {
@@ -168,7 +183,24 @@ export class DataConfigurationComponent implements OnInit {
     }
 
     protected get isAttributeConfigurationInvalid(): boolean {
-        return this.attributeConfigurationForm.invalid || this.dataOnlyAttributes.length > 0;
+        return this.hasInvalidIncludedAttribute(this.attributeConfigurationForm) ||
+            this.hasInvalidIncludedAttribute(this.dataOnlyForm) ||
+            this.hasBlockingConfigOnlyAttributes;
+    }
+
+    /**
+     * If there are configurations only present in the configuration that must be assigned or discarded.
+     */
+    protected get hasBlockingConfigOnlyAttributes(): boolean {
+        return this.configOnlyAttributes.some(attribute => this.isRequired(attribute));
+    }
+
+    /**
+     * Checks if the configuration must match an attribute in the data.
+     * The presence of the configuration takes precedence over {@link handleConfigOnly}.
+     */
+    protected isRequired(attribute: ColumnConfiguration): boolean {
+        return attribute.presence == null ? this.handleConfigOnly === 'ERROR' : attribute.presence === 'REQUIRED';
     }
 
     protected get isInvalid(): boolean {
@@ -189,49 +221,116 @@ export class DataConfigurationComponent implements OnInit {
     }
 
     /**
-     * Adds the configuration for an attribute only present in the data.
-     * Uses the estimated configuration if available.
-     * @param attribute The missing attribute.
+     * Checks if the attribute with the given index in the data is ignored.
+     * @param attributeIndex The index of the attribute in the data.
      */
-    protected addDataOnlyAttribute(attribute: MissingAttribute): void {
-        const columnConfiguration = attribute.suggestedConfiguration
-            ? plainToInstance(ColumnConfiguration, structuredClone(attribute.suggestedConfiguration))
-            : Object.assign(new ColumnConfiguration(), {type: DataType.UNDEFINED, configurations: []});
-        columnConfiguration.index = attribute.index;
-        columnConfiguration.name = this.getAttributeName(attribute);
-
-        if (attribute.confidence !== null) {
-            this.suggestionConfidences.set(attribute.index, attribute.confidence);
-        }
-
-        this.removeDataOnlyAttribute(attribute);
-        this.insertColumnConfiguration(columnConfiguration);
+    protected isIgnored(attributeIndex: number): boolean {
+        return this.ignoredAttributes.has(attributeIndex);
     }
 
     /**
-     * Uses the configuration of an ignored attribute for an attribute only present in the data.
-     * @param configOnly The ignored attribute configuration.
+     * Ignores or includes the attribute with the given index in the data.
+     * Errors of ignored attributes are hidden, because they do not prevent the import.
+     * @param attributeIndex The index of the attribute in the data.
+     * @param ignored If the attribute should be ignored.
+     */
+    protected setIgnored(attributeIndex: number, ignored: boolean): void {
+        if (ignored) {
+            this.ignoredAttributes.add(attributeIndex);
+        } else {
+            this.ignoredAttributes.delete(attributeIndex);
+        }
+        this.ignoredAttributes = new Set(this.ignoredAttributes);
+
+        this.findForm(attributeIndex)?.markAllAsTouched();
+        this.markIgnoredUntouched();
+        this.checkUniqueColumnNames();
+        this.saveLocalState();
+    }
+
+    /**
+     * Returns the selected presence of the attribute of the given form.
+     * 'DEFAULT' if the configuration does not define one and follows {@link handleConfigOnly}.
+     * @param group The form of the attribute.
+     */
+    protected getPresence(group: FormGroup): AttributePresence | 'DEFAULT' {
+        if (this.isIgnored(group.controls['index'].value)) {
+            return 'IGNORED';
+        }
+        const presence = group.controls['presence'].value as AttributePresence | null;
+        return presence === null || presence === 'IGNORED' ? 'DEFAULT' : presence;
+    }
+
+    /**
+     * Sets the presence of the attribute of the given form and ignores or includes it accordingly.
+     * @param group The form of the attribute.
+     * @param presence The selected presence, null to follow {@link handleConfigOnly}.
+     */
+    protected setPresence(group: FormGroup, presence: AttributePresence | null): void {
+        group.controls['presence'].setValue(presence);
+        this.setIgnored(group.controls['index'].value, presence === 'IGNORED');
+    }
+
+    /**
+     * The presence of configurations that do not define one, see {@link handleConfigOnly}.
+     */
+    protected get defaultPresence(): AttributePresence {
+        return this.handleConfigOnly === 'ERROR' ? 'REQUIRED' : 'OPTIONAL';
+    }
+
+    /**
+     * Replaces the configuration of an attribute only present in the data with the estimated configuration
+     * and includes the attribute.
+     * @param position The position of the attribute in {@link dataOnlyAttributes}.
+     */
+    protected applyEstimation(position: number): void {
+        const attribute = this.dataOnlyAttributes[position];
+        if (attribute.suggestedConfiguration === null) {
+            return;
+        }
+
+        const columnConfiguration = plainToInstance(ColumnConfiguration, structuredClone(attribute.suggestedConfiguration));
+        if (attribute.confidence !== null) {
+            this.suggestionConfidences.set(attribute.index, attribute.confidence);
+        }
+        this.replaceDataOnlyForm(position, columnConfiguration);
+        this.setIgnored(attribute.index, false);
+    }
+
+    /**
+     * Uses the configuration of an unmatched attribute for an attribute only present in the data
+     * and includes the attribute.
+     * @param configOnly The unmatched attribute configuration.
      * @param dataOnly The attribute in the data.
      */
     protected assignConfigOnlyAttribute(configOnly: ColumnConfiguration, dataOnly: MissingAttribute): void {
+        const position = this.dataOnlyAttributes.indexOf(dataOnly);
+        if (position === -1) {
+            return;
+        }
+
         const columnConfiguration = plainToInstance(ColumnConfiguration, structuredClone(configOnly));
-        columnConfiguration.index = dataOnly.index;
+        columnConfiguration.presence = null;
         if (dataOnly.name !== "") {
             columnConfiguration.name = dataOnly.name;
         }
 
-        this.removeConfigOnlyAttribute(configOnly);
-        this.removeDataOnlyAttribute(dataOnly);
-        this.insertColumnConfiguration(columnConfiguration);
+        this.configOnlyAttributes = this.configOnlyAttributes.filter(a => a !== configOnly);
+        this.replaceDataOnlyForm(position, columnConfiguration);
+        this.setIgnored(dataOnly.index, false);
     }
 
     /**
-     * Discards an ignored attribute configuration.
-     * @param attribute The ignored attribute.
+     * Sets the presence of an unmatched attribute configuration.
+     * Unmatched configurations are still shown if they are not required, but do not prevent confirming.
+     * @param attribute The unmatched attribute configuration.
+     * @param presence The selected presence, null to follow {@link handleConfigOnly}.
      */
-    protected removeConfigOnlyAttribute(attribute: ColumnConfiguration): void {
-        this.configOnlyAttributes = this.configOnlyAttributes.filter(a => a !== attribute);
-        this.configuration.localConfigOnlyAttributes = this.configOnlyAttributes;
+    protected setConfigOnlyPresence(attribute: ColumnConfiguration, presence: AttributePresence | null): void {
+        this.configOnlyAttributes = this.configOnlyAttributes.map(a => a === attribute
+            ? Object.assign(new ColumnConfiguration(), a, {presence: presence})
+            : a);
+        this.saveLocalState();
     }
 
     /**
@@ -241,11 +340,20 @@ export class DataConfigurationComponent implements OnInit {
         return attribute.name !== "" ? attribute.name : 'column_' + attribute.index;
     }
 
+    /**
+     * Returns the confidence of the estimation of an attribute only present in the data in percent.
+     */
+    protected getSuggestionConfidence(attribute: MissingAttribute): string {
+        return attribute.confidence === null ? '' : Math.round(attribute.confidence * 100) + '%';
+    }
+
     confirmConfiguration() {
-        const config = plainToInstance(DataConfiguration, this.attributeConfigurationForm.getRawValue());
         this.loadingService.setLoadingStatus(true);
-        this.configuration.storeAttributeMatching(config.configurations, this.configOnlyAttributes).pipe(
-            switchMap(() => this.dataService.storeData(config)),
+        this.configuration.storeAttributeMatching(
+            this.collectAttributes(), this.configOnlyAttributes,
+            [...this.ignoredAttributes].sort((x, y) => x - y),
+        ).pipe(
+            switchMap(() => this.dataService.storeData()),
             switchMap(id => {
                 if (this.createHoldOutSplit) {
                     return this.dataService.createHoldOutSplit(this.holdOutSplitPercentage);
@@ -271,32 +379,122 @@ export class DataConfigurationComponent implements OnInit {
     }
 
     /**
-     * Initializes the lists of unmatched attributes from the local state or the given overview.
+     * Initializes the forms and the lists of unmatched attributes from the local state or the given overview.
      */
-    private initAttributeMatching(overview: AttributeImportOverview): void {
-        this.configOnlyAttributes = this.configuration.localConfigOnlyAttributes ?? overview.configOnlyAttributes;
-        this.dataOnlyAttributes = this.configuration.localDataOnlyAttributes ?? overview.dataOnlyAttributes;
-    }
+    private initAttributeMatching(overview: AttributeImportOverview, fileType: FileType | null): void {
+        this.handleConfigOnly = overview.importConfiguration.handleConfigOnly;
 
-    private removeDataOnlyAttribute(attribute: MissingAttribute): void {
-        this.dataOnlyAttributes = this.dataOnlyAttributes.filter(a => a !== attribute);
-        this.configuration.localDataOnlyAttributes = this.dataOnlyAttributes;
+        const local = this.configuration.localAttributeMatching;
+        if (local !== null) {
+            this.configOnlyAttributes = local.configOnlyAttributes;
+            this.dataOnlyAttributes = local.dataOnlyAttributes;
+            this.ignoredAttributes = new Set(local.ignoredAttributes);
+            this.attributeConfigurationForm = this.createConfigurationArrayForm(local.attributes, fileType);
+            this.dataOnlyForm = this.createConfigurationArrayForm(local.dataOnlyConfigurations, fileType);
+            return;
+        }
+
+        this.configOnlyAttributes = overview.configOnlyAttributes;
+        this.dataOnlyAttributes = overview.dataOnlyAttributes;
+        this.ignoredAttributes = new Set(overview.ignoredAttributes);
+
+        const dataConfiguration = new DataConfiguration();
+        dataConfiguration.configurations = overview.importConfiguration.attributes;
+        this.setEmptyColumnNames(dataConfiguration);
+        this.attributeConfigurationForm = this.createConfigurationArrayForm(dataConfiguration.configurations, fileType);
+        this.dataOnlyForm = this.createConfigurationArrayForm(
+            this.dataOnlyAttributes.map(attribute => this.createEmptyConfiguration(attribute)), fileType);
     }
 
     /**
-     * Inserts the form for the given column configuration, so the forms stay ordered by the attribute index.
+     * Creates an empty configuration for an attribute only present in the data.
+     * The type must be selected by the user.
      */
-    private insertColumnConfiguration(columnConfiguration: ColumnConfiguration): void {
-        const formArray = this.attributeConfigurationForm.controls['configurations'] as FormArray;
-        let position = formArray.controls.findIndex(c => c.get('index')!.value > columnConfiguration.index);
-        if (position === -1) {
-            position = formArray.length;
+    private createEmptyConfiguration(attribute: MissingAttribute): ColumnConfiguration {
+        return Object.assign(new ColumnConfiguration(), {
+            index: attribute.index,
+            name: this.getAttributeName(attribute),
+            type: DataType.UNDEFINED,
+            scale: null,
+            configurations: [],
+        });
+    }
+
+    /**
+     * Replaces the form of the attribute only present in the data at the given position.
+     */
+    private replaceDataOnlyForm(position: number, columnConfiguration: ColumnConfiguration): void {
+        const attribute = this.dataOnlyAttributes[position];
+        columnConfiguration.index = attribute.index;
+        if (!columnConfiguration.name) {
+            columnConfiguration.name = this.getAttributeName(attribute);
         }
 
         const group = this.createColumnConfigurationForm(columnConfiguration, this.fileType);
         group.markAllAsTouched();
-        formArray.insert(position, group);
-        this.checkUniqueColumnNames();
+        (this.dataOnlyForm.controls['configurations'] as FormArray).setControl(position, group);
+    }
+
+    /**
+     * Collects the configurations of all attributes in the data for storing the matching.
+     * Contains the configurations of ignored attributes if they have a type, so they are kept.
+     */
+    private collectAttributes(): ColumnConfiguration[] {
+        const matched = plainToInstance(DataConfiguration, this.attributeConfigurationForm.getRawValue()).configurations;
+        const dataOnly = plainToInstance(DataConfiguration, this.dataOnlyForm.getRawValue()).configurations
+            .filter(c => !this.isIgnored(c.index) || (c.type !== null && c.type !== DataType.UNDEFINED));
+        return [...matched, ...dataOnly].sort((x, y) => x.index - y.index);
+    }
+
+    /**
+     * Stores the current state locally, so it is kept when leaving the page.
+     */
+    private saveLocalState(): void {
+        const local = new LocalAttributeMatching();
+        local.attributes = plainToInstance(DataConfiguration, this.attributeConfigurationForm.getRawValue()).configurations;
+        local.dataOnlyConfigurations = plainToInstance(DataConfiguration, this.dataOnlyForm.getRawValue()).configurations;
+        local.dataOnlyAttributes = this.dataOnlyAttributes;
+        local.configOnlyAttributes = this.configOnlyAttributes;
+        local.ignoredAttributes = [...this.ignoredAttributes];
+        this.configuration.localAttributeMatching = local;
+    }
+
+    /**
+     * Checks if any attribute in the given form that is not ignored is invalid.
+     */
+    private hasInvalidIncludedAttribute(form: FormGroup | undefined): boolean {
+        if (!form) {
+            return false;
+        }
+        return this.getColumnConfigurationForms(form)
+            .some(group => group.invalid && !this.isIgnored(group.controls['index'].value));
+    }
+
+    /**
+     * Shows the errors of all attributes except the ignored ones.
+     */
+    private markIgnoredUntouched(): void {
+        for (const form of [this.attributeConfigurationForm, this.dataOnlyForm]) {
+            for (const group of this.getColumnConfigurationForms(form)) {
+                if (this.isIgnored(group.controls['index'].value)) {
+                    group.markAsUntouched();
+                    for (const control of Object.values(group.controls)) {
+                        control.markAsUntouched();
+                    }
+                } else {
+                    group.markAllAsTouched();
+                }
+            }
+        }
+    }
+
+    /**
+     * Returns the form of the attribute with the given index in the data.
+     */
+    private findForm(attributeIndex: number): FormGroup | undefined {
+        return [...this.getColumnConfigurationForms(this.attributeConfigurationForm),
+            ...this.getColumnConfigurationForms(this.dataOnlyForm)]
+            .find(group => group.controls['index'].value === attributeIndex);
     }
 
     private handleUpload() {
@@ -320,7 +518,10 @@ export class DataConfigurationComponent implements OnInit {
         const names: string[] = [];
         const duplicates: string[] = [];
 
-        const configurationsFrom = (this.attributeConfigurationForm.controls['configurations'] as FormArray).controls
+        const configurationsFrom = [
+            ...this.getColumnConfigurationForms(this.attributeConfigurationForm),
+            ...(this.dataOnlyForm ? this.getColumnConfigurationForms(this.dataOnlyForm) : []),
+        ];
         // Find duplicate column names
         for (const f of Object.values(configurationsFrom)) {
             const fg = (f as FormGroup).controls['name'];
@@ -355,8 +556,8 @@ export class DataConfigurationComponent implements OnInit {
         return (form.controls['configurations'] as FormArray).controls as FormGroup[];
     }
 
-    private createAttributeConfigurationForm(dataConfiguration: DataConfiguration, fileType: FileType | null): FormGroup {
-        const formArray = dataConfiguration.configurations.map(
+    private createConfigurationArrayForm(configurations: ColumnConfiguration[], fileType: FileType | null): FormGroup {
+        const formArray = configurations.map(
             columnConfiguration => this.createColumnConfigurationForm(columnConfiguration, fileType));
         return this.formBuilder.group({configurations: this.formBuilder.array(formArray)});
     }
@@ -430,6 +631,7 @@ export class DataConfigurationComponent implements OnInit {
 
         const columnGroup = this.formBuilder.group({
             index: [columnConfiguration.index],
+            presence: [columnConfiguration.presence ?? null],
             name: [{value: columnConfiguration.name, disabled: this.locked || fileType === FileType.FHIR_BUNDLE || fileType === FileType.FHIR_NDJSON}, {
                 validators: [Validators.required, noSpaceValidator()]
             }],

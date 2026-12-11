@@ -1,4 +1,5 @@
-<div class="d-flex flex-row mb-2 justify-content-between" [formGroup]="columnConfigurationForm">
+<div class="d-flex flex-row mb-2 justify-content-between" [formGroup]="columnConfigurationForm"
+     [class.attribute-ignored]="presence === 'IGNORED'">
 
     <div #confidence_indicator *ngIf="confidence != null" class="confidence" [class.confidence-high]="confidence == 1.0"
          [class.confidence-medium]="confidence < 1.0 && confidence > 0.5" [class.confidence-low]="confidence <= 0.5">
@@ -13,7 +14,7 @@
         </app-tooltip>
     </div>
 
-    <div class="d-flex flex-column px-2 w-100">
+    <div class="attribute-field d-flex flex-column px-2 w-100">
         <mat-form-field>
             <mat-label>Column name</mat-label>
 
@@ -32,7 +33,7 @@
         </mat-form-field>
     </div>
 
-    <div class="d-flex flex-column px-2 w-100">
+    <div class="attribute-field d-flex flex-column px-2 w-100">
         <mat-form-field>
             <mat-label>Column type</mat-label>
             <mat-select #typeInput [id]="'type_' + attrNumber" formControlName="type">
@@ -51,7 +52,7 @@
         </mat-form-field>
     </div>
 
-    <div class="px-2 w-100">
+    <div class="attribute-field px-2 w-100">
         <mat-form-field class="w-100">
             <mat-label>Column scale</mat-label>
             <mat-select [id]="'scale' + attrNumber" formControlName="scale">
@@ -70,6 +71,13 @@
         </mat-form-field>
     </div>
 
+    <div *ngIf="presence !== null" class="px-2 presence-field">
+        <app-presence-select [selectId]="'presence_' + attrNumber" [presence]="presence"
+                             [defaultPresence]="defaultPresence" [disabled]="disabled"
+                             (presenceChange)="presenceChange.emit($event)">
+        </app-presence-select>
+    </div>
+
     <div class="d-flex flex-column px-2 input-height">
         <div class="h-100 d-flex justify-content-center align-items-center">
             <app-additional-configuration [attrNumber]="attrNumber" [disabled]="disabled"
@@ -77,6 +85,8 @@
             </app-additional-configuration>
         </div>
     </div>
+
+    <ng-content select="[attributeActions]"></ng-content>
 </div>
 
 <app-information-dialog #nameInfoDialog title="Column Name">

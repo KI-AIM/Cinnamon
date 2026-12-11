@@ -1,6 +1,7 @@
 import { AfterViewInit, Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 import { FormArray, FormGroup } from '@angular/forms';
 import { MatDialog } from "@angular/material/dialog";
+import { AttributePresence } from "@shared/model/column-configuration";
 import { FileType } from "@shared/model/file-configuration";
 import { DataScale, DataScaleMetadata } from 'src/app/shared/model/data-scale';
 import { DataType, DataTypeMetadata } from 'src/app/shared/model/data-type';
@@ -19,7 +20,21 @@ export class AttributeConfigurationComponent implements AfterViewInit {
     @Input() public confidence : number | null = null;
     @Input() public fileType!: FileType | null;
 
+    /**
+     * The selected presence of the attribute, 'DEFAULT' if it follows the import configuration.
+     * Null hides the presence selection.
+     */
+    @Input() public presence: AttributePresence | 'DEFAULT' | null = null;
+    /**
+     * The presence used if the attribute does not define one, derived from the import configuration.
+     */
+    @Input() public defaultPresence: AttributePresence = 'REQUIRED';
+
     @Output() onInput = new EventEmitter<any>();
+    /**
+     * Emits when the user selects a presence, null if the attribute should follow the import configuration.
+     */
+    @Output() presenceChange = new EventEmitter<AttributePresence | null>();
 
     protected readonly DataScale = DataScale;
     protected readonly DataType = DataType;

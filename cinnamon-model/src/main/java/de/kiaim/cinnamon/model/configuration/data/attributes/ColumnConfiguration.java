@@ -1,10 +1,13 @@
 package de.kiaim.cinnamon.model.configuration.data.attributes;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import tools.jackson.databind.annotation.JsonDeserialize;
+import de.kiaim.cinnamon.model.enumeration.AttributePresence;
 import de.kiaim.cinnamon.model.enumeration.DataScale;
 import de.kiaim.cinnamon.model.enumeration.DataType;
+import de.kiaim.cinnamon.model.enumeration.HandleConfigOnlyStrategy;
 import de.kiaim.cinnamon.model.serialization.ColumnConfigurationDeserializer;
 import de.kiaim.cinnamon.model.validation.DataTypeNotUndefined;
 import de.kiaim.cinnamon.model.validation.DateFormatProvidedConstraint;
@@ -30,8 +33,8 @@ import java.util.List;
  */
 @Schema(description = "Configuration of a single column in the data set.")
 @DateFormatProvidedConstraint @ScaleApplicableToType
-@JsonPropertyOrder({"index", "name", "type", "scale", "configurations"})
-@NoArgsConstructor @AllArgsConstructor
+@JsonPropertyOrder({"index", "name", "type", "scale", "presence", "configurations"})
+@NoArgsConstructor
 @Getter @Setter
 @EqualsAndHashCode
 @ToString
@@ -78,6 +81,16 @@ public class ColumnConfiguration implements Serializable {
     DataScale scale;
 
     /**
+     * Whether the configuration must match an attribute in the data and whether the attribute is imported.
+     * Only used by the import configuration, null follows {@link HandleConfigOnlyStrategy}.
+     * Always null in the configuration of a dataset.
+     */
+    @Schema(description = "Only used by the import configuration. Whether the configuration must match an attribute in the data and whether the attribute is imported. If not set, handleConfigOnly decides.")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Nullable
+    AttributePresence presence;
+
+    /**
      * A list of configurations for the column
      */
     @ArraySchema(
@@ -87,6 +100,16 @@ public class ColumnConfiguration implements Serializable {
              anyOf = {DateFormatConfiguration.class, DateTimeFormatConfiguration.class, RangeConfiguration.class,
                      StringPatternConfiguration.class, TextLanguageConfiguration.class}))
     List<@Valid Configuration> configurations = new ArrayList<>();
+
+    public ColumnConfiguration(@Nullable final Integer index, @Nullable final String name,
+                               @Nullable final DataType type, @Nullable final DataScale scale,
+                               final List<Configuration> configurations) {
+        this.index = index;
+        this.name = name;
+        this.type = type;
+        this.scale = scale;
+        this.configurations = configurations;
+    }
 
     /**
      * Adds a new configuration to the column configuration

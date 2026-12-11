@@ -12,6 +12,7 @@ import de.kiaim.cinnamon.model.data.Data;
 import de.kiaim.cinnamon.model.data.DataBuilder;
 import de.kiaim.cinnamon.model.data.DateData;
 import de.kiaim.cinnamon.model.data.DateTimeData;
+import de.kiaim.cinnamon.model.enumeration.AttributePresence;
 import de.kiaim.cinnamon.model.enumeration.DataScale;
 import de.kiaim.cinnamon.model.enumeration.DataType;
 import de.kiaim.cinnamon.model.exception.ConfigurationFormatException;
@@ -48,10 +49,17 @@ public class ColumnConfigurationDeserializer extends ValueDeserializer<ColumnCon
 		                        ? p.objectReadContext().readValue(jsonNode.get("scale").traverse(p.objectReadContext()), DataScale.class)
 		                        : null;
 
+		final AttributePresence presence = jsonNode.hasNonNull("presence")
+		                                   ? p.objectReadContext().readValue(jsonNode.get("presence").traverse(p.objectReadContext()), AttributePresence.class)
+		                                   : null;
+
 		final ArrayNode configurationNodes = (ArrayNode) jsonNode.get("configurations");
 		final List<Configuration> configurations = convertConfigurationArrayValue(configurationNodes, type, p);
 
-		return new ColumnConfiguration(index, columnName, type, scale, configurations);
+		final ColumnConfiguration columnConfiguration = new ColumnConfiguration(index, columnName, type, scale,
+		                                                                        configurations);
+		columnConfiguration.setPresence(presence);
+		return columnConfiguration;
 	}
 
 	/**

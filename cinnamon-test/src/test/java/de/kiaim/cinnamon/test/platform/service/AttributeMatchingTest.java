@@ -1,6 +1,9 @@
 package de.kiaim.cinnamon.test.platform.service;
 
 import de.kiaim.cinnamon.model.configuration.data.ImportConfigurationDTO;
+import de.kiaim.cinnamon.model.configuration.data.attributes.DataConfiguration;
+import de.kiaim.cinnamon.model.data.DataSet;
+import de.kiaim.cinnamon.platform.model.dto.DataSetSource;
 import de.kiaim.cinnamon.model.configuration.data.attributes.ColumnConfiguration;
 import de.kiaim.cinnamon.model.enumeration.*;
 import de.kiaim.cinnamon.platform.exception.ApiException;
@@ -508,6 +511,211 @@ class AttributeMatchingTest extends DatabaseTest {
 		assertTrue(overview.getConfigOnlyAttributes().isEmpty());
 	}
 
+	@Test
+	void ignoredAttributesAreNotImported() throws ApiException {
+		final List<ColumnConfiguration> attributes = estimatedAttributes();
+		attributes.get(1).setPresence(AttributePresence.IGNORED);
+		attributes.get(3).setPresence(AttributePresence.IGNORED);
+		databaseService.storeImportConfiguration(testProject, importConfiguration(
+				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.ERROR,
+				HandleDataOnlyStrategy.ERROR));
+
+		// The configuration of ignored attributes is kept
+		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
+		assertEquals(ALL_COLUMNS, names(overview.getImportConfiguration().getAttributes()));
+		assertEquals(List.of(1, 3), overview.getIgnoredAttributes());
+		assertTrue(overview.getDataOnlyAttributes().isEmpty());
+
+		// The dataset only contains the remaining attributes, re-indexed
+		assertNotNull(databaseService.storeOriginalDataset(getTestProject()));
+		final DataConfiguration dataSetConfiguration = databaseService.exportOriginalDataConfiguration(getTestProject());
+		assertEquals(List.of("column0_boolean", "column2_date_time", "column4_integer", "column5_string"),
+		             dataSetConfiguration.getColumnNames());
+		assertEquals(List.of(0, 1, 2, 3), indices(dataSetConfiguration.getConfigurations()));
+		assertTrue(dataSetConfiguration.getConfigurations().stream().allMatch(a -> a.getPresence() == null),
+		           "The dataset configuration must not contain the presence!");
+
+		final DataSet dataSet = databaseService.exportDataSet(getTestProject(), HoldOutSelector.ALL,
+		                                                      DataSetSource.Original());
+		assertEquals(2, dataSet.getDataRows().size());
+		assertEquals(List.of("true", "42", "Hello World!"),
+		             List.of(String.valueOf(dataSet.getData().get(0).get(0)),
+		                     String.valueOf(dataSet.getData().get(0).get(2)),
+		                     String.valueOf(dataSet.getData().get(0).get(3))));
+	}
+
+	@Test
+	void transformationErrorsAreReIndexed() throws ApiException, IOException {
+		final String csv = """
+				column0_boolean,column1_date,column2_date_time,column3_decimal,column4_integer,column5_string
+				true,invalid,2023-11-20T12:50:27.123456,4.2,forty two,Hello World!
+				""";
+		databaseService.storeFile(testProject, new MockMultipartFile("file", "file.csv", null,
+		                                                             csv.getBytes(StandardCharsets.UTF_8)));
+		final List<ColumnConfiguration> attributes = estimatedAttributes();
+		attributes.get(1).setPresence(AttributePresence.IGNORED);
+		databaseService.storeImportConfiguration(getTestProject(), importConfiguration(
+				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.ERROR,
+				HandleDataOnlyStrategy.ERROR));
+
+		databaseService.storeOriginalDataset(getTestProject());
+
+		// The error of the ignored date is dropped, the error of the integer moves from column 4 to 3
+		final var errors = databaseService.getTransformationErrors(
+				getTestProject().getOriginalData().getDataSet());
+		assertEquals(1, errors.size());
+		assertEquals(3, errors.get(0).columnIndex());
+		assertEquals("forty two", errors.get(0).originalValue());
+	}
+
+	@Test
+	void removeAttributeIgnoresDataOnly() throws ApiException {
+		final List<ColumnConfiguration> attributes = estimatedAttributes();
+		attributes.remove(5);
+		databaseService.storeImportConfiguration(testProject, importConfiguration(
+				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.ERROR,
+				HandleDataOnlyStrategy.REMOVE_ATTRIBUTE));
+
+		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
+		assertEquals(List.of(5), overview.getIgnoredAttributes());
+
+		assertNotNull(databaseService.storeOriginalDataset(getTestProject()));
+		assertEquals(ALL_COLUMNS.subList(0, 5),
+		             databaseService.exportOriginalDataConfiguration(getTestProject()).getColumnNames());
+	}
+
+	@Test
+	void ignoringResolvesDataOnlyError() throws ApiException {
+		final List<ColumnConfiguration> attributes = estimatedAttributes();
+		attributes.remove(5);
+		databaseService.storeImportConfiguration(testProject, importConfiguration(
+				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.ERROR,
+				HandleDataOnlyStrategy.ERROR));
+		assertThrows(BadDataConfigurationException.class,
+		             () -> databaseService.storeOriginalDataset(getTestProject()));
+
+		final AttributeMatchingRequest request = new AttributeMatchingRequest();
+		request.setAttributes(attributes);
+		request.setIgnoredAttributes(List.of(5));
+		final AttributeImportOverview overview = databaseService.storeAttributeMatching(getTestProject(), request);
+		assertEquals(List.of(5), overview.getIgnoredAttributes());
+
+		// The ignored attribute without configuration is kept in the import configuration and exported
+		final ColumnConfiguration ignoreOnly = findByName(
+				getTestProject().getOriginalData().getImportConfiguration().getAttributes().getConfigurations(),
+				"column5_string");
+		assertEquals(AttributePresence.IGNORED, ignoreOnly.getPresence());
+		assertNull(ignoreOnly.getType());
+		assertEquals(AttributePresence.IGNORED,
+		             findByName(databaseService.exportImportConfiguration(getTestProject()).getAttributes(),
+		                        "column5_string").getPresence());
+
+		// It is still ignored after matching again
+		databaseService.importOriginalDataConfiguration(
+				getTestProject().getOriginalData().getImportConfiguration().getAttributes(), getTestProject());
+		final AttributeImportOverview rematched = databaseService.getAttributeImportOverview(getTestProject());
+		assertEquals(List.of(5), rematched.getIgnoredAttributes());
+		assertEquals(List.of(5), rematched.getDataOnlyAttributes().stream().map(a -> a.getIndex()).toList());
+
+		assertNotNull(databaseService.storeOriginalDataset(getTestProject()));
+	}
+
+	@Test
+	void ignoredAttributeKeptAfterFileChange() throws ApiException, IOException {
+		databaseService.storeImportConfiguration(testProject, importConfiguration(
+				estimatedAttributes(), AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.ERROR,
+				HandleDataOnlyStrategy.ERROR));
+
+		final AttributeMatchingRequest request = new AttributeMatchingRequest();
+		request.setAttributes(estimatedAttributes());
+		request.setIgnoredAttributes(List.of(2));
+		databaseService.storeAttributeMatching(getTestProject(), request);
+
+		// Reordered columns, the ignored attribute is identified by its name
+		final String csv = """
+				column2_date_time,column0_boolean,column1_date,column3_decimal,column4_integer,column5_string
+				2023-11-20T12:50:27.123456,true,2023-11-20,4.2,42,Hello World!
+				""";
+		databaseService.storeFile(getTestProject(), new MockMultipartFile("file", "file.csv", null,
+		                                                                  csv.getBytes(StandardCharsets.UTF_8)));
+
+		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
+		assertEquals(List.of(0), overview.getIgnoredAttributes());
+		assertEquals("column2_date_time", overview.getImportConfiguration().getAttributes().get(0).getName());
+	}
+
+	@Test
+	void discardedConfigOnlyAllowsStoring() throws ApiException {
+		final List<ColumnConfiguration> attributes = estimatedAttributes();
+		final ColumnConfiguration extra = new ColumnConfiguration(6, "extra", DataType.STRING, DataScale.NOMINAL,
+		                                                          new ArrayList<>());
+		attributes.add(extra);
+		databaseService.storeImportConfiguration(testProject, importConfiguration(
+				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.ERROR,
+				HandleDataOnlyStrategy.ERROR));
+		assertThrows(BadDataConfigurationException.class,
+		             () -> databaseService.storeOriginalDataset(getTestProject()));
+
+		extra.setPresence(AttributePresence.OPTIONAL);
+		final AttributeMatchingRequest request = new AttributeMatchingRequest();
+		request.setAttributes(estimatedAttributes());
+		request.setUnmatchedAttributes(List.of(extra));
+		final AttributeImportOverview overview = databaseService.storeAttributeMatching(getTestProject(), request);
+
+		// The discarded attribute is still shown
+		assertEquals(List.of("extra"), names(overview.getConfigOnlyAttributes()));
+		assertEquals(AttributePresence.OPTIONAL, overview.getConfigOnlyAttributes().get(0).getPresence());
+
+		assertNotNull(databaseService.storeOriginalDataset(getTestProject()));
+	}
+
+	@Test
+	void requiredOverridesConfigOnlyStrategy() throws ApiException {
+		final List<ColumnConfiguration> attributes = estimatedAttributes();
+		final ColumnConfiguration extra = new ColumnConfiguration(6, "extra", DataType.STRING, DataScale.NOMINAL,
+		                                                          new ArrayList<>());
+		extra.setPresence(AttributePresence.REQUIRED);
+		attributes.add(extra);
+		databaseService.storeImportConfiguration(testProject, importConfiguration(
+				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.IGNORE,
+				HandleDataOnlyStrategy.ERROR));
+
+		assertThrows(BadDataConfigurationException.class,
+		             () -> databaseService.storeOriginalDataset(getTestProject()));
+	}
+
+	@Test
+	void importIgnoredAttributesFromFile() throws ApiException {
+		final String configuration = """
+				import:
+				  attributeMatching: "NAME"
+				  handleConfigOnly: "ERROR"
+				  handleDataOnly: "ERROR"
+				  attributes:
+				  - index: 0
+				    name: "column0_boolean"
+				    type: "BOOLEAN"
+				    scale: "NOMINAL"
+				    configurations: []
+				  - index: 1
+				    name: "unknown_a"
+				    type: "STRING"
+				    scale: "NOMINAL"
+				    presence: "OPTIONAL"
+				    configurations: []
+				  - name: "column5_string"
+				    presence: "IGNORED"
+				""";
+
+		importConfigurationFile(configuration, "import");
+
+		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
+		assertEquals(List.of(5), overview.getIgnoredAttributes());
+		assertEquals(List.of("column0_boolean"), names(overview.getImportConfiguration().getAttributes()));
+		assertEquals(List.of("unknown_a"), names(overview.getConfigOnlyAttributes()));
+		assertEquals(AttributePresence.OPTIONAL, overview.getConfigOnlyAttributes().get(0).getPresence());
+	}
+
 	private ConfigurationImportSummary importConfigurationFile(final String configuration,
 	                                                           final String configurationToImport)
 			throws BadConfigurationFileException {
@@ -515,6 +723,10 @@ class AttributeMatchingTest extends DatabaseTest {
 		parameters.setConfigurationsToImport(Set.of(configurationToImport));
 		return configurationService.importConfigurations(getTestProject(), new MockMultipartFile(
 				"configuration", "config.yaml", "text/yaml", configuration.getBytes(StandardCharsets.UTF_8)), parameters);
+	}
+
+	private ColumnConfiguration findByName(final List<ColumnConfiguration> attributes, final String name) {
+		return attributes.stream().filter(a -> name.equals(a.getName())).findFirst().orElseThrow();
 	}
 
 	private List<ColumnConfiguration> estimatedAttributes() {

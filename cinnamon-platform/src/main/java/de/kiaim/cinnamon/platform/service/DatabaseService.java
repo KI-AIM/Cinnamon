@@ -302,9 +302,18 @@ public class DatabaseService {
 	@Transactional(readOnly = true)
 	public ImportConfigurationDTO exportImportConfiguration(final ProjectEntity project)
 			throws BadStateException, InternalIOException {
-		final var entity = project.getOriginalData().getImportConfiguration();
-		final var dto = importConfigurationMapper.toDto(entity);
-		dto.setAttributes(exportOriginalDataConfiguration(project).getConfigurations());
+		final DataConfiguration matchedAttributes = project.getOriginalData().getImportResult().getMatchedAttributes();
+		if (matchedAttributes == null) {
+			throw new BadStateException(BadStateException.NO_ORIGINAL_DATA_CONFIGURATION,
+			                            "The project does not contain a data configuration for the original data!");
+		}
+
+		final List<ColumnConfiguration> attributes = new ArrayList<>(matchedAttributes.getConfigurations());
+		attributes.addAll(createIgnoreOnlyAttributes(project));
+		attributes.sort(Comparator.comparing(ColumnConfiguration::getIndex));
+
+		final var dto = importConfigurationMapper.toDto(project.getOriginalData().getImportConfiguration());
+		dto.setAttributes(attributes);
 		return dto;
 	}
 
@@ -321,12 +330,23 @@ public class DatabaseService {
 	@Transactional(readOnly = true)
 	public AttributeImportOverview getAttributeImportOverview(final ProjectEntity project)
 			throws BadStateException, InternalIOException, InternalMissingHandlingException {
-		final var unmatchedAttributes = project.getOriginalData().getImportResult().getUnmatchedAttributes();
-		return new AttributeImportOverview(exportImportConfiguration(project),
-		                                   unmatchedAttributes == null
-		                                   ? List.of()
-		                                   : unmatchedAttributes.getConfigurations(),
-		                                   getMissingAttributes(project));
+		final ImportResultEntity importResult = project.getOriginalData().getImportResult();
+		final DataConfiguration matchedAttributes = importResult.getMatchedAttributes();
+		if (matchedAttributes == null) {
+			throw new BadStateException(BadStateException.NO_ORIGINAL_DATA_CONFIGURATION,
+			                            "The project does not contain a data configuration for the original data!");
+		}
+
+		final var importConfiguration = importConfigurationMapper.toDto(
+				project.getOriginalData().getImportConfiguration());
+		importConfiguration.setAttributes(matchedAttributes.getConfigurations());
+
+		final List<ColumnConfiguration> configOnly = importResult.getUnmatchedAttributes() == null
+		                                             ? List.of()
+		                                             : importResult.getUnmatchedAttributes().getConfigurations();
+
+		return new AttributeImportOverview(importConfiguration, configOnly, getMissingAttributes(project),
+		                                   importResult.getIgnoredAttributes());
 	}
 
 	/**
@@ -366,14 +386,36 @@ public class DatabaseService {
 			}
 		}
 
-		final List<ColumnConfiguration> matched = new ArrayList<>(request.getAttributes());
+		for (final Integer index : request.getIgnoredAttributes()) {
+			if (index == null || index < 0 || index >= attributesInData.size()) {
+				throw new BadDataConfigurationException(BadDataConfigurationException.ATTRIBUTE_MISMATCH,
+				                                        "Ignored attribute " + index +
+				                                        " does not refer to an attribute in the data!");
+			}
+		}
+
+		final List<Integer> ignored = request.getIgnoredAttributes().stream().distinct().sorted().toList();
+
+		// The ignored attributes take precedence over the presence of the matched configurations
+		final List<ColumnConfiguration> matched = new ArrayList<>();
+		for (final ColumnConfiguration attribute : request.getAttributes()) {
+			final ColumnConfiguration copy = AttributeMatcher.copy(attribute);
+			if (ignored.contains(copy.getIndex())) {
+				copy.setPresence(AttributePresence.IGNORED);
+			} else if (copy.getPresence() == AttributePresence.IGNORED) {
+				copy.setPresence(null);
+			}
+			matched.add(copy);
+		}
 		matched.sort(Comparator.comparing(ColumnConfiguration::getIndex));
 
 		// The matching is set by the user and might rename attributes, so the result is stored as is
 		final ImportResultEntity importResult = project.getOriginalData().getImportResult();
-		importResult.setDataConfiguration(createDataConfiguration(matched));
+		importResult.setMatchedAttributes(createDataConfiguration(matched));
+		importResult.setIgnoredAttributes(ignored);
 		importResult.setUnmatchedAttributes(createDataConfiguration(request.getUnmatchedAttributes()));
-		updateImportAttributesFromResult(project);
+		updateDataSetConfiguration(importResult);
+		updateImportConfigurationFromResult(project);
 
 		projectRepository.save(project);
 		log.debug("Stored attribute matching");
@@ -382,7 +424,7 @@ public class DatabaseService {
 	}
 
 	/**
-	 * Determines the attributes in the data that are not covered by the data configuration
+	 * Determines the attributes in the data without a configuration, ignored or unresolved,
 	 * and estimates a configuration for them.
 	 *
 	 * @param project The project.
@@ -392,7 +434,7 @@ public class DatabaseService {
 	 */
 	private List<MissingAttribute> getMissingAttributes(final ProjectEntity project)
 			throws InternalIOException, InternalMissingHandlingException {
-		final List<AttributeMatchingResult> dataOnly = getDataOnlyAttributes(project);
+		final List<AttributeMatchingResult> dataOnly = getAttributesWithoutConfiguration(project);
 		if (dataOnly.isEmpty()) {
 			return List.of();
 		}
@@ -684,7 +726,8 @@ public class DatabaseService {
 	}
 
 	/**
-	 * Stores the DataConfiguration in the import configuration of the given project.
+	 * Stores the DataConfiguration as the attribute matching of the given project.
+	 * The configuration must describe every attribute of the data, previously ignored attributes are included again.
 	 * The configuration is shared by all datasets of the project.
 	 *
 	 * @param dataConfiguration The configuration to be stored.
@@ -695,8 +738,11 @@ public class DatabaseService {
 	public void storeOriginalDataConfiguration(final DataConfiguration dataConfiguration, final ProjectEntity project)
 			throws BadDataSetIdException {
 		throwIfStored(project.getOriginalData().getDataSet());
-		project.getOriginalData().getImportResult().setDataConfiguration(dataConfiguration);
-		updateImportAttributesFromResult(project);
+		final ImportResultEntity importResult = project.getOriginalData().getImportResult();
+		importResult.setMatchedAttributes(createDataConfiguration(dataConfiguration.getConfigurations()));
+		importResult.setIgnoredAttributes(new ArrayList<>());
+		updateDataSetConfiguration(importResult);
+		updateImportConfigurationFromResult(project);
 		projectRepository.save(project);
 		log.debug("Stored original data configuration");
 	}
@@ -743,22 +789,21 @@ public class DatabaseService {
 	 * so attributes that were previously unmatched can be matched again,
 	 * e.g., after the file or the matching strategy has changed.
 	 * <p>
-	 * Afterward, the data configuration only contains attributes present in the data, ordered by their index.
+	 * Attributes matched by a configuration with {@link AttributePresence#IGNORED} are ignored.
 	 * Attributes only present in the configuration are stored in {@link ImportResultEntity#getUnmatchedAttributes()}.
-	 * Attributes only present in the data are not stored, see {@link #getDataOnlyAttributes(ProjectEntity)}.
-	 * If {@link HandleDataOnlyStrategy#ESTIMATE_CONFIG} is selected, configurations for those attributes are estimated.
+	 * Attributes only present in the data are estimated for {@link HandleDataOnlyStrategy#ESTIMATE_CONFIG},
+	 * ignored for {@link HandleDataOnlyStrategy#REMOVE_ATTRIBUTE}, and stay unresolved otherwise.
 	 * <p>
 	 * Does not enforce the {@link HandleConfigOnlyStrategy#ERROR} and {@link HandleDataOnlyStrategy#ERROR} strategies,
 	 * see {@link #throwOnAttributeMismatch(ProjectEntity)}.
 	 * Does nothing if the file, the file configuration, or the attribute configurations are not available.
 	 *
 	 * @param project The project of which the attributes should be matched.
-	 * @return The matching results for all attributes or an empty list if the matching was not performed.
 	 * @throws InternalIOException              If reading the file failed.
 	 * @throws InternalMissingHandlingException If no processor for the file type of the file could be found.
 	 */
 	@Transactional
-	protected List<AttributeMatchingResult> matchAttributes(final ProjectEntity project)
+	protected void matchAttributes(final ProjectEntity project)
 			throws InternalIOException, InternalMissingHandlingException {
 		final FileEntity fileEntity = project.getOriginalData().getFile();
 		final LobWrapperEntity file = fileEntity.getFile();
@@ -767,44 +812,101 @@ public class DatabaseService {
 		final ImportConfigurationEntity importConfiguration = project.getOriginalData().getImportConfiguration();
 		final DataConfiguration attributes = importConfiguration.getAttributes();
 		if (file == null || fileConfiguration == null || attributesInData == null || attributes == null) {
-			return List.of();
+			return;
 		}
 
+		final AttributeMatcher.DataOnlyHandling dataOnly = switch (importConfiguration.getHandleDataOnly()) {
+			case ERROR -> AttributeMatcher.DataOnlyHandling.KEEP;
+			case ESTIMATE_CONFIG -> AttributeMatcher.DataOnlyHandling.ESTIMATE;
+			case REMOVE_ATTRIBUTE -> AttributeMatcher.DataOnlyHandling.IGNORE;
+		};
 		final AttributeMatcher.EstimationSupplier estimation =
-				importConfiguration.getHandleDataOnly() == HandleDataOnlyStrategy.ESTIMATE_CONFIG
-				? () -> dataProcessorService.getDataProcessor(fileConfiguration.getFileType())
-				                            .estimateDataConfiguration(file.getLobStream(), fileConfiguration,
-				                                                       DatatypeEstimationAlgorithm.MOST_ESTIMATED)
-				                            .getDataConfiguration()
-				: null;
+				() -> dataProcessorService.getDataProcessor(fileConfiguration.getFileType())
+				                          .estimateDataConfiguration(file.getLobStream(), fileConfiguration,
+				                                                     DatatypeEstimationAlgorithm.MOST_ESTIMATED)
+				                          .getDataConfiguration();
 		final AttributeMatcher.Result result = AttributeMatcher.match(attributes.getConfigurations(),
 		                                                              importConfiguration.getAttributeMatching(),
-		                                                              attributesInData, estimation);
+		                                                              attributesInData, dataOnly, estimation);
 
 		final ImportResultEntity importResult = project.getOriginalData().getImportResult();
-		importResult.setDataConfiguration(createDataConfiguration(result.matched()));
+		importResult.setMatchedAttributes(createDataConfiguration(result.matched()));
+		importResult.setIgnoredAttributes(result.ignored());
 		importResult.setUnmatchedAttributes(createDataConfiguration(result.configOnly()));
-
-		return result.results();
+		updateDataSetConfiguration(importResult);
 	}
 
 	/**
-	 * Replaces the attribute configurations of the import configuration with the attributes of the import result,
+	 * Derives the configuration of the dataset from the matched and ignored attributes of the given result.
+	 *
+	 * @param importResult The import result to update.
+	 */
+	private void updateDataSetConfiguration(final ImportResultEntity importResult) {
+		final DataConfiguration matched = importResult.getMatchedAttributes();
+		importResult.setDataConfiguration(matched == null
+		                                  ? null
+		                                  : AttributeMatcher.toDataSetConfiguration(matched.getConfigurations(),
+		                                                                            importResult.getIgnoredAttributes()));
+	}
+
+	/**
+	 * Replaces the import configuration with the state of the import result,
 	 * so changes made directly to the result are kept when the attributes are matched again.
-	 * Matched attributes come first, so they take precedence over unmatched ones.
+	 * The attributes contain the matched attributes and the ignored attributes without configuration first,
+	 * so they take precedence over unmatched ones.
 	 *
 	 * @param project The project.
 	 */
-	private void updateImportAttributesFromResult(final ProjectEntity project) {
+	private void updateImportConfigurationFromResult(final ProjectEntity project) {
 		final ImportResultEntity importResult = project.getOriginalData().getImportResult();
+
 		final List<ColumnConfiguration> attributes = new ArrayList<>();
-		if (importResult.getDataConfiguration() != null) {
-			importResult.getDataConfiguration().getConfigurations().forEach(a -> attributes.add(AttributeMatcher.copy(a)));
+		if (importResult.getMatchedAttributes() != null) {
+			importResult.getMatchedAttributes().getConfigurations().forEach(a -> attributes.add(AttributeMatcher.copy(a)));
 		}
+		attributes.addAll(createIgnoreOnlyAttributes(project));
+		attributes.sort(Comparator.comparing(ColumnConfiguration::getIndex));
 		if (importResult.getUnmatchedAttributes() != null) {
 			importResult.getUnmatchedAttributes().getConfigurations().forEach(a -> attributes.add(AttributeMatcher.copy(a)));
 		}
+
 		project.getOriginalData().getImportConfiguration().setAttributes(createDataConfiguration(attributes));
+	}
+
+	/**
+	 * Creates configurations for the ignored attributes in the data without a matched configuration.
+	 * They only contain the index, the name if the data has a header, and {@link AttributePresence#IGNORED}.
+	 * Not created for {@link HandleDataOnlyStrategy#REMOVE_ATTRIBUTE}, because these attributes are ignored anyway.
+	 *
+	 * @param project The project.
+	 * @return The configurations ordered by their index.
+	 */
+	private List<ColumnConfiguration> createIgnoreOnlyAttributes(final ProjectEntity project) {
+		final ImportResultEntity importResult = project.getOriginalData().getImportResult();
+		final List<String> attributesInData = project.getOriginalData().getFile().getAttributeNames();
+		if (attributesInData == null || project.getOriginalData().getImportConfiguration().getHandleDataOnly() ==
+		                                HandleDataOnlyStrategy.REMOVE_ATTRIBUTE) {
+			return List.of();
+		}
+
+		final Set<Integer> configured = new HashSet<>();
+		if (importResult.getMatchedAttributes() != null) {
+			importResult.getMatchedAttributes().getConfigurations().forEach(a -> configured.add(a.getIndex()));
+		}
+
+		final List<ColumnConfiguration> attributes = new ArrayList<>();
+		for (final int index : importResult.getIgnoredAttributes()) {
+			if (configured.contains(index) || index >= attributesInData.size()) {
+				continue;
+			}
+
+			final String name = attributesInData.get(index);
+			final ColumnConfiguration attribute = new ColumnConfiguration(index, name.isEmpty() ? null : name, null,
+			                                                              null, new ArrayList<>());
+			attribute.setPresence(AttributePresence.IGNORED);
+			attributes.add(attribute);
+		}
+		return attributes;
 	}
 
 	/**
@@ -820,38 +922,47 @@ public class DatabaseService {
 	}
 
 	/**
-	 * Determines the attributes in the data that are not covered by the data configuration of the original data.
+	 * Determines the attributes in the data that are neither configured nor ignored.
 	 *
 	 * @param project The project.
-	 * @return The data-only attributes, empty if the file or the data configuration is not available.
+	 * @return The unresolved attributes, empty if the file or the attribute matching is not available.
 	 */
 	@Transactional(readOnly = true)
-	public List<AttributeMatchingResult> getDataOnlyAttributes(final ProjectEntity project) {
+	public List<AttributeMatchingResult> getUnresolvedAttributes(final ProjectEntity project) {
+		final List<Integer> ignored = project.getOriginalData().getImportResult().getIgnoredAttributes();
+		return getAttributesWithoutConfiguration(project).stream()
+		                                                 .filter(a -> !ignored.contains(a.getIndex()))
+		                                                 .toList();
+	}
+
+	/**
+	 * Determines the attributes in the data without a configuration, including ignored attributes.
+	 *
+	 * @param project The project.
+	 * @return The attributes, empty if the file or the attribute matching is not available.
+	 */
+	private List<AttributeMatchingResult> getAttributesWithoutConfiguration(final ProjectEntity project) {
 		final List<String> attributesInData = project.getOriginalData().getFile().getAttributeNames();
-		final DataConfiguration dataConfiguration = project.getOriginalData().getImportResult().getDataConfiguration();
-		if (attributesInData == null || dataConfiguration == null) {
+		final DataConfiguration matched = project.getOriginalData().getImportResult().getMatchedAttributes();
+		if (attributesInData == null || matched == null) {
 			return List.of();
 		}
 
-		final Set<Integer> matchedIndices = dataConfiguration.getConfigurations().stream()
-		                                                     .map(ColumnConfiguration::getIndex)
-		                                                     .filter(Objects::nonNull)
-		                                                     .collect(Collectors.toSet());
-
-		final List<AttributeMatchingResult> dataOnly = new ArrayList<>();
-		for (int i = 0; i < attributesInData.size(); i++) {
-			if (!matchedIndices.contains(i)) {
-				dataOnly.add(new AttributeMatchingResult(i, attributesInData.get(i), AttributeMatchOutcome.DATA_ONLY));
-			}
+		final List<AttributeMatchingResult> result = new ArrayList<>();
+		for (final int index : AttributeMatcher.getUnresolved(matched.getConfigurations(), List.of(),
+		                                                      attributesInData.size())) {
+			result.add(new AttributeMatchingResult(index, attributesInData.get(index),
+			                                       AttributeMatchOutcome.DATA_ONLY));
 		}
-		return dataOnly;
+		return result;
 	}
 
 	/**
 	 * Throws an exception if the current attribute matching of the original data contains mismatches
 	 * that are not allowed by the import configuration.
-	 * Attributes only present in the configuration are the unmatched attributes of the import configuration,
-	 * attributes only present in the data are determined by {@link #getDataOnlyAttributes(ProjectEntity)}.
+	 * Attributes only present in the configuration are the unmatched attributes of the import result that are
+	 * required, see {@link AttributeMatcher#isRequired}.
+	 * Attributes only present in the data are determined by {@link #getUnresolvedAttributes(ProjectEntity)}.
 	 *
 	 * @param project The project containing the import configuration.
 	 * @throws BadDataConfigurationException If the mismatches are not allowed.
@@ -862,16 +973,18 @@ public class DatabaseService {
 		                                                     .getUnmatchedAttributes();
 		final Set<AttributeMatchingResult> errors = new HashSet<>();
 
-		if (importConfiguration.getHandleConfigOnly() == HandleConfigOnlyStrategy.ERROR &&
-		    unmatchedAttributes != null) {
+		if (unmatchedAttributes != null) {
 			for (final ColumnConfiguration attribute : unmatchedAttributes.getConfigurations()) {
+				if (!AttributeMatcher.isRequired(attribute, importConfiguration.getHandleConfigOnly())) {
+					continue;
+				}
 				errors.add(new AttributeMatchingResult(attribute.getIndex(), attribute.getName(),
 				                                       AttributeMatchOutcome.CONFIG_ONLY));
 			}
 		}
 
 		if (importConfiguration.getHandleDataOnly() == HandleDataOnlyStrategy.ERROR) {
-			errors.addAll(getDataOnlyAttributes(project));
+			errors.addAll(getUnresolvedAttributes(project));
 		}
 
 		if (!errors.isEmpty()) {
@@ -913,20 +1026,33 @@ public class DatabaseService {
 			throw new BadStateException(BadStateException.NO_DATASET_FILE_CONFIGURATION,
 			                            "Storing the dataset requires the file configuration!");
 		}
-		// Check if the data configuration is available
-		final DataConfiguration configuration = project.getOriginalData().getImportResult()
-		                                               .getDataConfiguration();
-		if (configuration == null) {
+		// Check if the attributes are configured
+		final ImportResultEntity importResult = project.getOriginalData().getImportResult();
+		final DataConfiguration matchedAttributes = importResult.getMatchedAttributes();
+		final List<String> attributesInData = fileEntity.getAttributeNames();
+		if (matchedAttributes == null || attributesInData == null) {
 			throw new BadStateException(BadStateException.NO_ORIGINAL_DATA_CONFIGURATION,
 			                            "Storing the dataset requires the attributes to be configured!");
 		}
 		throwOnAttributeMismatch(project);
 
-		// Store the dataset
+		// Unresolved attributes that are allowed are not imported, like ignored attributes
+		final Set<Integer> excluded = new HashSet<>(importResult.getIgnoredAttributes());
+		excluded.addAll(AttributeMatcher.getUnresolved(matchedAttributes.getConfigurations(), excluded,
+		                                               attributesInData.size()));
+		final DataConfiguration dataSetConfiguration = AttributeMatcher.toDataSetConfiguration(
+				matchedAttributes.getConfigurations(), excluded);
+		final DataConfiguration readConfiguration = AttributeMatcher.toReadConfiguration(
+				matchedAttributes.getConfigurations(), excluded, attributesInData);
+		checkFile(project, readConfiguration);
+
+		// Read all attributes and remove the excluded ones afterward
 		final DataProcessor dataProcessor = dataProcessorService.getDataProcessor(fileConfiguration.getFileType());
-		final TransformationResult transformationResult = dataProcessor.read(file.getLobStream(), fileConfiguration,
-		                                                                     configuration);
-		final Long id = storeOriginalTransformationResult(transformationResult, project);
+		final TransformationResult transformationResult = AttributeMatcher.project(
+				dataProcessor.read(file.getLobStream(), fileConfiguration, readConfiguration),
+				AttributeMatcher.getSourceIndices(matchedAttributes.getConfigurations(), excluded),
+				dataSetConfiguration);
+		final Long id = doStoreOriginalTransformationResult(transformationResult, project);
 		updateHoldOutSplit(project);
 
 		return id;
@@ -978,11 +1104,27 @@ public class DatabaseService {
 	                                              final ProjectEntity project)
 			throws BadDataConfigurationException, BadDataSetIdException, BadStateException,
 					       InternalDataSetPersistenceException, InternalIOException, InternalMissingHandlingException {
-		final DataSet dataSet = transformationResult.getDataSet();
-		final DataConfiguration dataConfiguration = dataSet.getDataConfiguration();
-
 		// Test configuration
-		checkFile(project, dataConfiguration);
+		checkFile(project, transformationResult.getDataSet().getDataConfiguration());
+
+		return doStoreOriginalTransformationResult(transformationResult, project);
+	}
+
+	/**
+	 * Stores the given transformation result as the original data without validating it against the file,
+	 * see {@link #storeOriginalTransformationResult(TransformationResult, ProjectEntity)}.
+	 *
+	 * @param transformationResult The transformation result to be stored.
+	 * @param project              The project.
+	 * @return The ID of the data set.
+	 * @throws BadDataConfigurationException       If the dataset could not be stored with its configuration.
+	 * @throws BadDataSetIdException               If the data set is already confirmed.
+	 * @throws InternalDataSetPersistenceException If the data set could not be stored.
+	 */
+	private Long doStoreOriginalTransformationResult(final TransformationResult transformationResult,
+	                                                 final ProjectEntity project)
+			throws BadDataConfigurationException, BadDataSetIdException, InternalDataSetPersistenceException {
+		final DataSet dataSet = transformationResult.getDataSet();
 
 		// Delete the existing data set
 		deleteDataSetIfNotConfirmedOrThrow(project.getOriginalData().getDataSet());
@@ -1778,6 +1920,8 @@ public class DatabaseService {
 		project.getOriginalData().getFile().setCompatibility(null);
 		project.getOriginalData().getFile().setFile(null);
 		project.getOriginalData().getImportConfiguration().setAttributes(null);
+		project.getOriginalData().getImportResult().setMatchedAttributes(null);
+		project.getOriginalData().getImportResult().setIgnoredAttributes(new ArrayList<>());
 		project.getOriginalData().getImportResult().setDataConfiguration(null);
 		project.getOriginalData().getImportResult().setUnmatchedAttributes(null);
 
@@ -2129,7 +2273,12 @@ public class DatabaseService {
 			dataSetEntity = project.getOriginalData().getDataSet();
 		}
 
-		project.getOriginalData().getImportResult().setDataConfiguration(dataConfiguration);
+		final ImportResultEntity importResult = project.getOriginalData().getImportResult();
+		importResult.setDataConfiguration(dataConfiguration);
+		if (importResult.getMatchedAttributes() == null) {
+			// Stored without attribute matching, so all attributes of the dataset are matched
+			importResult.setMatchedAttributes(createDataConfiguration(dataConfiguration.getConfigurations()));
+		}
 
 		project = projectRepository.save(project);
 

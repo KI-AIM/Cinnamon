@@ -64,6 +64,15 @@
         In this step you can view the selected/estimated data configuration.<br/>
         Please check the data configuration carefully, especially if the data configuration has been estimated.
 
+        @if (ignoredAttributes.size > 0) {
+            <!-- TODO: Replace the placeholder with the final warning about ignoring attributes -->
+            <app-info-card class="d-block mt-2" typeClass="card-warn">
+                [Placeholder] Warning about ignored attributes.
+                {{ ignoredAttributes.size }} {{ ignoredAttributes.size === 1 ? 'attribute is' : 'attributes are' }}
+                ignored and will not be imported.
+            </app-info-card>
+        }
+
         <div class="d-flex flex-column mt-2">
             <form *ngIf="attributeConfigurationForm" [formGroup]="attributeConfigurationForm">
                 <div formArrayName="configurations">
@@ -72,7 +81,10 @@
                         <app-attribute-configuration #attributeConfiguration [attrNumber]="i"
                                                      [columnConfigurationForm]="columnConfig"
                                                      [confidence]="getConfidence(columnConfig.controls['index'].value)" [disabled]="data.locked.isLocked"
-                                                     [fileType]="data.fileType" (onInput)="checkUniqueColumnNames()">
+                                                     [fileType]="data.fileType" (onInput)="checkUniqueColumnNames()"
+                                                     [presence]="getPresence(columnConfig)"
+                                                     [defaultPresence]="defaultPresence"
+                                                     (presenceChange)="setPresence(columnConfig, $event)">
                         </app-attribute-configuration>
                     </div>
                 </div>
@@ -85,39 +97,69 @@
                 <div class="box-name">Attributes without configuration</div>
                 <div class="settings-info mb-2">
                     The following attributes are present in the data, but not in the configuration.
-                    Add a configuration or assign one of the ignored configurations before confirming.
+                    Configure them, assign one of the unmatched configurations, or ignore them before confirming.
                 </div>
-                <ng-container *ngFor="let attribute of dataOnlyAttributes; let last = last">
-                    <div class="config-input-row no-wrap">
-                        <div class="config-input-row-label-inline">
-                            <div class="config-input-row-label-inline-header">{{ getAttributeName(attribute) }}</div>
-                            <div class="config-input-row-label-inline-info">Attribute number {{ attribute.index + 1 }}</div>
-                        </div>
-                        <div class="config-input-row-button config-input-row-end input-height">
-                            <button mat-raised-button color="primary" type="button"
-                                    (click)="addDataOnlyAttribute(attribute)">
-                                {{ attribute.suggestedConfiguration ? 'Add estimated configuration' : 'Add configuration' }}
-                            </button>
+                <form [formGroup]="dataOnlyForm">
+                    <div formArrayName="configurations">
+                        <div *ngFor="let columnConfig of getColumnConfigurationForms(dataOnlyForm); let i = index"
+                             [formGroupName]="i">
+                            <app-attribute-configuration [attrNumber]="getColumnConfigurationForms(attributeConfigurationForm).length + i"
+                                                         [columnConfigurationForm]="columnConfig"
+                                                         [confidence]="getConfidence(dataOnlyAttributes[i].index)"
+                                                         [fileType]="data.fileType" (onInput)="checkUniqueColumnNames()"
+                                                         [presence]="getPresence(columnConfig)"
+                                                         [defaultPresence]="defaultPresence"
+                                                     (presenceChange)="setPresence(columnConfig, $event)">
+                                <div #estimationTarget attributeActions
+                                     class="d-flex flex-column input-height justify-content-center">
+                                    <button mat-icon-button color="primary" type="button"
+                                            [id]="'estimate_' + dataOnlyAttributes[i].index"
+                                            [disabled]="dataOnlyAttributes[i].suggestedConfiguration === null"
+                                            (click)="applyEstimation(i)">
+                                        <mat-icon>auto_fix_high</mat-icon>
+                                    </button>
+                                    <app-tooltip [target]="estimationTarget">
+                                        @if (dataOnlyAttributes[i].suggestedConfiguration !== null) {
+                                            Use the estimated configuration
+                                            ({{ dataOnlyAttributes[i].suggestedConfiguration!.type }},
+                                            confidence {{ getSuggestionConfidence(dataOnlyAttributes[i]) }})
+                                        } @else {
+                                            No estimation available
+                                        }
+                                    </app-tooltip>
+                                </div>
+                            </app-attribute-configuration>
                         </div>
                     </div>
-                    <div *ngIf="!last" class="config-input-divider"></div>
-                </ng-container>
+                </form>
             </div>
 
             <div *ngIf="configOnlyAttributes.length > 0" class="mt-3">
-                <div class="box-name">Ignored configurations</div>
+                <div class="box-name">Unmatched configurations</div>
                 <div class="settings-info mb-2">
-                    The following configurations do not match any attribute in the data and are ignored.
-                    You can assign them to an attribute without configuration or discard them.
+                    The following configurations do not match any attribute in the data.
+                    You can assign them to an attribute without configuration.
+                    @if (hasBlockingConfigOnlyAttributes) {
+                        Required configurations must be assigned or set to optional before confirming.
+                    } @else {
+                        Otherwise, they are not used.
+                    }
                 </div>
-                <ng-container *ngFor="let attribute of configOnlyAttributes; let last = last">
-                    <div class="config-input-row no-wrap">
+                <ng-container *ngFor="let attribute of configOnlyAttributes; let i = index; let last = last">
+                    <div class="config-input-row no-wrap"
+                         [class.attribute-discarded]="!isRequired(attribute)">
                         <div class="config-input-row-label-inline">
-                            <div class="config-input-row-label-inline-header">{{ attribute.name }}</div>
-                            <div class="config-input-row-label-inline-info">{{ attribute.type }} / {{ attribute.scale }}</div>
+                            <div class="config-input-row-label-inline-header">{{ attribute.name ?? 'column_' + attribute.index }}</div>
+                            <div class="config-input-row-label-inline-info">
+                                @if (attribute.presence === 'IGNORED') {
+                                    Ignores the attribute if present
+                                } @else {
+                                    {{ attribute.type }} / {{ attribute.scale }}
+                                }
+                            </div>
                         </div>
                         <mat-form-field class="config-input-row-field hide-mat-error-gap"
-                                        *ngIf="dataOnlyAttributes.length > 0">
+                                        *ngIf="dataOnlyAttributes.length > 0 && attribute.presence !== 'IGNORED'">
                             <mat-label>Assign to attribute</mat-label>
                             <mat-select (selectionChange)="assignConfigOnlyAttribute(attribute, $event.value)">
                                 <mat-option *ngFor="let dataOnly of dataOnlyAttributes" [value]="dataOnly">
@@ -125,15 +167,18 @@
                                 </mat-option>
                             </mat-select>
                         </mat-form-field>
-                        <div class="config-input-row-button config-input-row-end input-height">
-                            <button mat-raised-button color="warn" type="button"
-                                    (click)="removeConfigOnlyAttribute(attribute)">
-                                Discard
-                            </button>
-                        </div>
+                        <app-presence-select class="config-input-row-end presence-field" [hideErrorGap]="true"
+                                             [selectId]="'presence_unmatched_' + i"
+                                             [presence]="attribute.presence ?? 'DEFAULT'"
+                                             [defaultPresence]="defaultPresence"
+                                             (presenceChange)="setConfigOnlyPresence(attribute, $event)">
+                        </app-presence-select>
                     </div>
                     <div *ngIf="!last" class="config-input-divider"></div>
                 </ng-container>
+                <div *ngIf="hasBlockingConfigOnlyAttributes" class="cinnamon-error mt-2">
+                    Assign all required unmatched configurations or set them to optional before confirming.
+                </div>
             </div>
         }
     </ng-template>

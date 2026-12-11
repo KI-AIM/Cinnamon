@@ -23,7 +23,12 @@ export class DataService {
         );
     }
 
-    public storeData(config: DataConfiguration): Observable<number> {
+    /**
+     * Stores the original dataset.
+     * @param config Configuration of all attributes in the data, replaces the stored attribute matching.
+     *               If null, the stored attribute matching including ignored attributes is used.
+     */
+    public storeData(config: DataConfiguration | null = null): Observable<number> {
         return this.projectService.projectIdRequiredOnce$.pipe(
             switchMap(projectId => this.postData(projectId, config)),
         );
@@ -60,10 +65,11 @@ export class DataService {
         );
     }
 
-    private postData(projectId: string, config: DataConfiguration) {
+    private postData(projectId: string, config: DataConfiguration | null) {
         const formData = new FormData();
-        const configString = JSON.stringify(instanceToPlain(config));
-        formData.append("configuration", configString);
+        if (config !== null) {
+            formData.append("configuration", JSON.stringify(instanceToPlain(config)));
+        }
         return this.httpClient.post<number>(this.baseUrl(projectId), formData);
     }
 

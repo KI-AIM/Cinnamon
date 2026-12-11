@@ -2,6 +2,7 @@ package de.kiaim.cinnamon.model.enumeration;
 
 /**
  * Enumeration for strategies to handle configuration-only attributes during the import process.
+ * Can be overridden per attribute by {@link AttributePresence}.
  *
  * @author Daniel Preciado-Marquez
  */

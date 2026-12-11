@@ -1,0 +1,63 @@
+<mat-form-field class="w-100" style="max-width: 160px;" [class.hide-mat-error-gap]="hideErrorGap">
+    <mat-label>Presence</mat-label>
+    <mat-select [id]="selectId" [value]="presence" [disabled]="disabled"
+                (selectionChange)="selectPresence($event.value)">
+        <mat-option value="DEFAULT">Default</mat-option>
+        <mat-option *ngFor="let option of presenceOptions" [value]="option">
+            {{ presenceLabels[option] }}
+        </mat-option>
+    </mat-select>
+    <mat-icon class="icon-enabled" matSuffix (click)="presenceInfoDialog.handleClick($event)">info</mat-icon>
+</mat-form-field>
+
+<app-information-dialog #presenceInfoDialog title="Presence">
+    <info-explanation>
+        <p>
+            The presence defines whether an attribute is imported and whether its configuration must match an
+            attribute in the data.
+        </p>
+    </info-explanation>
+    <info-options>
+        <table class="table">
+            <thead>
+            <tr>
+                <th>Presence</th>
+                <th>Description</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr>
+                <td [class.current-type]="presence === 'DEFAULT'">Default</td>
+                <td>
+                    Follows the import configuration: Required if attributes only present in the configuration are
+                    treated as an error, Optional otherwise.
+                    Currently <q class="current-type">{{ presenceLabels[defaultPresence] }}</q>.
+                </td>
+            </tr>
+            <tr>
+                <td [class.current-type]="presence === 'REQUIRED'">Required
+                </td>
+                <td>
+                    The attribute is imported.
+                    The configuration must match an attribute in the data, otherwise the data cannot be imported.
+                </td>
+            </tr>
+            <tr>
+                <td [class.current-type]="presence === 'OPTIONAL'">Optional</td>
+                <td>
+                    The attribute is imported if it is present in the data.
+                    If the configuration does not match any attribute, it is not used and the import is not blocked.
+                </td>
+            </tr>
+            <tr>
+                <td [class.current-type]="presence === 'IGNORED'">Ignored</td>
+                <td>
+                    The attribute is not imported, even if it is present in the data.
+                    It is not part of the dataset and is therefore not considered by the anonymization or the risk
+                    assessment.
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </info-options>
+</app-information-dialog>

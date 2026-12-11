@@ -41,7 +41,7 @@ public class ImportConfigurationDTO implements ConfigurationDTO {
 	 */
 	@Schema(description = "Defines how to handle attributes that are present in the configuration but not in the imported dataset.")
 	@NotNull
-	private HandleConfigOnlyStrategy handleConfigOnly = HandleConfigOnlyStrategy.IGNORE;
+	private HandleConfigOnlyStrategy handleConfigOnly = HandleConfigOnlyStrategy.ERROR;
 
 	/**
 	 * Defines how to handle attributes that are present in the imported dataset but not in the configuration.
@@ -53,6 +53,8 @@ public class ImportConfigurationDTO implements ConfigurationDTO {
 
 	/**
 	 * List of attribute configurations defining the expected attributes in the imported dataset.
+	 * {@link ColumnConfiguration#getPresence()} defines per attribute whether it must be present and whether it is
+	 * imported.
 	 */
 	@Schema(description = "List of attribute configurations defining the expected attributes in the imported dataset.")
 	@NotNull

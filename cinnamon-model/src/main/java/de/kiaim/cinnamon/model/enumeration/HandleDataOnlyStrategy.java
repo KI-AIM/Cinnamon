@@ -17,7 +17,7 @@ public enum HandleDataOnlyStrategy {
 	 */
 	ESTIMATE_CONFIG,
 	/**
-	 * Remove attributes that are only present in the imported dataset.
+	 * Ignore attributes that are only present in the imported dataset, so they are not imported.
 	 */
 	REMOVE_ATTRIBUTE,
 }

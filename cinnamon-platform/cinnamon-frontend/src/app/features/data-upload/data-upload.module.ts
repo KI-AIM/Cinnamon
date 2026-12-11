@@ -25,6 +25,7 @@ import { MatIconModule } from "@angular/material/icon";
 import { MatSelectModule } from "@angular/material/select";
 import { MatCheckboxModule } from "@angular/material/checkbox";
 import { RangeComponent } from './components/configurationSettings/range/range.component';
+import { PresenceSelectComponent } from "./components/presence-select/presence-select.component";
 import { DataConfigurationService } from "src/app/shared/services/data-configuration.service";
 import { NgxEchartsModule } from "ngx-echarts";
 
@@ -40,6 +41,7 @@ import { NgxEchartsModule } from "ngx-echarts";
 		StringpatternComponent,
 		AddedConfigurationListComponent,
         RangeComponent,
+		PresenceSelectComponent,
 	],
     imports: [
         CommonModule,

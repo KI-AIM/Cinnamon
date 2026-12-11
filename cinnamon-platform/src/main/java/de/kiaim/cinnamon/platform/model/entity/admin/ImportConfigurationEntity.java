@@ -43,7 +43,7 @@ public class ImportConfigurationEntity {
 	 * See {@link HandleConfigOnlyStrategy} for available strategies and detailed info.
 	 */
 	@Column(nullable = false)
-	private HandleConfigOnlyStrategy handleConfigOnly = HandleConfigOnlyStrategy.IGNORE;
+	private HandleConfigOnlyStrategy handleConfigOnly = HandleConfigOnlyStrategy.ERROR;
 
 	/**
 	 * Defines how to handle attributes that are present in the imported dataset but not in the configuration.

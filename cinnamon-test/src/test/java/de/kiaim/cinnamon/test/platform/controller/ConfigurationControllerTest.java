@@ -220,9 +220,9 @@ class ConfigurationControllerTest extends ControllerTest {
 		                                 }
 		                                 """));
 
-		var importConfiguration = getTestProject().getOriginalData().getImportConfiguration();
+		var importResult = getTestProject().getOriginalData().getImportResult();
 		assertEquals(DataConfigurationTestHelper.generateDataConfiguration(),
-		             importConfiguration.getDataConfiguration());
+		             importResult.getDataConfiguration());
 	}
 
 	@Test

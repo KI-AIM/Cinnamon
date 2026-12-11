@@ -26,7 +26,7 @@ class ProjectRepositoryTest extends DatabaseTest {
 
 		final ProjectEntity entity = new ProjectEntity();
 
-		entity.getOriginalData().getImportConfiguration().setDataConfiguration(dataConfiguration);
+		entity.getOriginalData().getImportResult().setDataConfiguration(dataConfiguration);
 
 		repository.save(entity);
 
@@ -39,12 +39,12 @@ class ProjectRepositoryTest extends DatabaseTest {
 
 		final ProjectEntity entity = new ProjectEntity();
 
-		entity.getOriginalData().getImportConfiguration().setDataConfiguration(dataConfiguration);
+		entity.getOriginalData().getImportResult().setDataConfiguration(dataConfiguration);
 
 		repository.save(entity);
 		final Optional<ProjectEntity> loadedEntity = repository.findById(entity.getId());
 		assertTrue(loadedEntity.isPresent());
-		assertEquals(dataConfiguration, loadedEntity.get().getOriginalData().getImportConfiguration().getDataConfiguration());
+		assertEquals(dataConfiguration, loadedEntity.get().getOriginalData().getImportResult().getDataConfiguration());
 	}
 
 	@Test
@@ -55,7 +55,7 @@ class ProjectRepositoryTest extends DatabaseTest {
 		entity.setExternalId(UUID.randomUUID());
 		entity.getProjectConfiguration().setProjectName("Test Project");
 
-		entity.getOriginalData().getImportConfiguration().setDataConfiguration(dataConfiguration);
+		entity.getOriginalData().getImportResult().setDataConfiguration(dataConfiguration);
 
 		repository.save(entity);
 		assertTrue(repository.existsById(entity.getId()));

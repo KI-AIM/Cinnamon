@@ -84,7 +84,7 @@ public class ExportService {
 		}
 
 		// Add original dataset-related configurations/ data
-		if (project.getOriginalData().getImportConfiguration().getDataConfiguration() != null) {
+		if (project.getOriginalData().getImportResult().getDataConfiguration() != null) {
 			resources.add("configuration." + ConfigurationFile.IMPORT_CONFIGURATION_KEY);
 		}
 		if (project.getOriginalData().getDataSet() != null) {

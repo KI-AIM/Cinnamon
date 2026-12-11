@@ -539,7 +539,7 @@ class DataControllerTest extends ControllerTest {
 		estimateDataConfiguration();
 
 		var project = getTestProject();
-		var configuration = project.getOriginalData().getImportConfiguration().getDataConfiguration();
+		var configuration = project.getOriginalData().getImportResult().getDataConfiguration();
 		configuration.getConfigurations().get(3).setName("invalid");
 		var string = jsonMapper.writeValueAsString(configuration);
 
@@ -1317,7 +1317,7 @@ class DataControllerTest extends ControllerTest {
 		       .andExpect(status().isOk());
 		assertNull(getTestProject().getOriginalData().getDataSet(), "Dataset should not exist!");
 		assertEquals(".*",
-		             ((StringPatternConfiguration) testProject.getOriginalData().getImportConfiguration()
+		             ((StringPatternConfiguration) testProject.getOriginalData().getImportResult()
 		                                                      .getDataConfiguration().getConfigurations().get(5)
 		                                                      .getConfigurations().get(0))
 				             .getPattern(),
@@ -1335,7 +1335,7 @@ class DataControllerTest extends ControllerTest {
 		testUser = getTestUser();
 		assertNull(getTestProject().getOriginalData().getDataSet(), "Dataset should not exist!");
 		assertEquals("[0-9]*",
-		             ((StringPatternConfiguration) testProject.getOriginalData().getImportConfiguration()
+		             ((StringPatternConfiguration) testProject.getOriginalData().getImportResult()
 		                                                      .getDataConfiguration().getConfigurations().get(5)
 		                                                      .getConfigurations().get(0)).getPattern(),
 		             "Type of first column does not match!");

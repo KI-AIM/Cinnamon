@@ -31,9 +31,20 @@ public class OriginalDataEntity {
 	@JoinColumn(name = "file_id", referencedColumnName = "id")
 	private final FileEntity file = new FileEntity();
 
+	/**
+	 * Configuration of the import as entered by the user.
+	 */
 	@OneToOne(optional = false, fetch = FetchType.LAZY, orphanRemoval = true, cascade = CascadeType.ALL)
 	@JoinColumn(name = "import_configuration_id", referencedColumnName = "id")
 	private final ImportConfigurationEntity importConfiguration = new ImportConfigurationEntity();
+
+	/**
+	 * Result of matching the import configuration against the data.
+	 * Contains the data configuration describing the dataset.
+	 */
+	@OneToOne(optional = false, fetch = FetchType.LAZY, orphanRemoval = true, cascade = CascadeType.ALL)
+	@JoinColumn(name = "import_result_id", referencedColumnName = "id")
+	private final ImportResultEntity importResult = new ImportResultEntity();
 
 	/**
 	 * Configuration for the dataset.

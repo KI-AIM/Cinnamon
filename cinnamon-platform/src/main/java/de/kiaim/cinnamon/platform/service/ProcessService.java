@@ -700,7 +700,7 @@ public class ProcessService {
 										new CsvFileConfiguration());
 
 								final DataConfiguration resultDataConfiguration = process.getProject().getOriginalData()
-								                                                         .getImportConfiguration()
+								                                                         .getImportResult()
 								                                                         .getDataConfiguration();
 								final TransformationResult transformationResult = csvProcessor.read(
 										value.getInputStream(),
@@ -720,7 +720,7 @@ public class ProcessService {
 								// Validate the values like for the DATA encoding, so values violating the
 								// configuration are stored as transformation errors
 								final DataConfiguration resultDataConfiguration = process.getProject().getOriginalData()
-								                                                         .getImportConfiguration()
+								                                                         .getImportResult()
 								                                                         .getDataConfiguration();
 								final TransformationResult transformationResult = dataSetJsonReader.read(
 										value.getInputStream(), resultDataConfiguration);

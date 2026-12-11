@@ -13,8 +13,10 @@ import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Entity representing the configuration for the import process.
+ * Entity representing the configuration for the import process as entered by the user.
  * Specifies how the attribute configuration is applied to the imported dataset and the handling of unmatched attributes.
+ * The outcome of applying the configuration to the data is stored separately in
+ * {@link de.kiaim.cinnamon.platform.model.entity.ImportResultEntity}.
  *
  * @author Daniel Preciado-Marquez
  */
@@ -51,25 +53,15 @@ public class ImportConfigurationEntity {
 	private HandleDataOnlyStrategy handleDataOnly = HandleDataOnlyStrategy.ERROR;
 
 	/**
-	 * The data configuration containing the attributes matched to the data.
-	 * Shared by all datasets of the project.
+	 * The attribute configurations as entered by the user, e.g., from an uploaded configuration file or the
+	 * attribute configuration step. Contains matched and unmatched attributes.
+	 * Matched against the data whenever the configuration or the file changes,
+	 * the result is stored in {@link de.kiaim.cinnamon.platform.model.entity.ImportResultEntity}.
 	 * Null if no attributes have been configured yet.
 	 */
 	@Convert(converter = DataConfigurationAttributeConverter.class)
 	@JdbcTypeCode(SqlTypes.JSON)
 	@Column(columnDefinition = "json")
 	@Nullable
-	private DataConfiguration dataConfiguration = null;
-
-	/**
-	 * Attribute configurations that could not be matched to an attribute in the data (config-only attributes).
-	 * Kept separately from the data configuration, so the data configuration always matches the data.
-	 * Used for displaying the attributes and for re-matching them if the file or the matching strategy changes.
-	 * Null if no attribute matching has been performed yet.
-	 */
-	@Convert(converter = DataConfigurationAttributeConverter.class)
-	@JdbcTypeCode(SqlTypes.JSON)
-	@Column(columnDefinition = "json")
-	@Nullable
-	private DataConfiguration unmatchedAttributes = null;
+	private DataConfiguration attributes = null;
 }

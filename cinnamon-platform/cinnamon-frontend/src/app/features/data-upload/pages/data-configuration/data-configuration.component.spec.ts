@@ -1,5 +1,5 @@
-import { FormArray, FormBuilder, FormGroup } from "@angular/forms";
-import { AttributeImportOverview, MissingAttribute } from "@shared/model/attribute-import-overview";
+import { FormBuilder, FormGroup } from "@angular/forms";
+import { AttributeImportOverview, DataAttribute } from "@shared/model/attribute-import-overview";
 import { ColumnConfiguration } from "@shared/model/column-configuration";
 import { DataScale } from "@shared/model/data-scale";
 import { DataType } from "@shared/model/data-type";
@@ -19,33 +19,46 @@ describe("DataConfigurationComponent", () => {
 		});
 	}
 
-	function missing(index: number, name: string, suggestion: ColumnConfiguration | null = null): MissingAttribute {
-		return plainToInstance(MissingAttribute, {
-			index: index, name: name, suggestedConfiguration: suggestion, confidence: suggestion ? 0.8 : null,
+	function attribute(index: number, name: string, estimation: ColumnConfiguration | null = null): DataAttribute {
+		return plainToInstance(DataAttribute, {
+			index: index, name: name, estimatedConfiguration: estimation, confidence: estimation ? 0.8 : null,
 		});
 	}
 
+	/**
+	 * Creates an overview where the attributes 0 ("a") and 2 ("c") are matched.
+	 */
 	function overview(values: {
-		configOnly?: ColumnConfiguration[],
-		dataOnly?: MissingAttribute[],
+		unmatched?: ColumnConfiguration[],
+		unconfigured?: DataAttribute[],
 		ignored?: number[],
 		handleConfigOnly?: 'ERROR' | 'IGNORE',
+		matchedEstimations?: (ColumnConfiguration | null)[],
 	}): AttributeImportOverview {
+		const ignored = values.ignored ?? [];
+		const matched = [column(0, "a"), column(2, "c")];
+		matched.forEach(c => c.presence = ignored.includes(c.index) ? 'IGNORED' : null);
+		const matchedAttributes = matched.map((c, i) =>
+			attribute(c.index, c.name, values.matchedEstimations?.[i] ?? null));
+		const dataAttributes = [...matchedAttributes, ...(values.unconfigured ?? [])]
+			.sort((x, y) => x.index - y.index);
+
 		return plainToInstance(AttributeImportOverview, {
 			importConfiguration: {
 				attributeMatching: 'NAME',
 				handleConfigOnly: values.handleConfigOnly ?? 'IGNORE',
 				handleDataOnly: 'ERROR',
-				attributes: [column(0, "a"), column(2, "c")],
+				attributes: matched,
 			},
-			configOnlyAttributes: values.configOnly ?? [],
-			dataOnlyAttributes: values.dataOnly ?? [],
-			ignoredAttributes: values.ignored ?? [],
+			matchedAttributes: matched,
+			unmatchedAttributes: values.unmatched ?? [],
+			ignoredAttributes: ignored,
+			dataAttributes: dataAttributes,
 		});
 	}
 
-	function forms(form: FormGroup): FormGroup[] {
-		return (form.controls['configurations'] as FormArray).controls as FormGroup[];
+	function row(position: number): FormGroup {
+		return component.getAttributeForms()[position];
 	}
 
 	function init(value: AttributeImportOverview) {
@@ -54,7 +67,6 @@ describe("DataConfigurationComponent", () => {
 
 	beforeEach(() => {
 		configurationService = {
-			confidence: null,
 			localAttributeMatching: null,
 			storeAttributeMatching: jasmine.createSpy('storeAttributeMatching').and.returnValue(of({})),
 		};
@@ -79,85 +91,95 @@ describe("DataConfigurationComponent", () => {
 		component.createDataSetConfigurationForm({createHoldOutSplit: false, holdOutSplitPercentage: 0.2});
 	});
 
-	it("should create unresolved rows for attributes without configuration", () => {
-		init(overview({dataOnly: [missing(1, "b"), missing(3, "")]}));
+	it("should create one row per attribute in the data split into sections", () => {
+		init(overview({unconfigured: [attribute(1, "b"), attribute(3, "")]}));
 
-		const dataOnly = forms(component.dataOnlyForm);
-		expect(dataOnly.map(f => f.get('name')!.value)).toEqual(["b", "column_3"]);
-		expect(dataOnly.map(f => f.get('type')!.value)).toEqual([DataType.UNDEFINED, DataType.UNDEFINED]);
+		expect(component.getAttributeForms().map((f: FormGroup) => f.get('index')!.value)).toEqual([0, 1, 2, 3]);
+		expect(component.matchedPositions).toEqual([0, 2]);
+		expect(component.unconfiguredPositions).toEqual([1, 3]);
+		expect([row(1), row(3)].map(f => f.get('name')!.value)).toEqual(["b", "column_3"]);
+		expect([row(1), row(3)].map(f => f.get('type')!.value)).toEqual([DataType.UNDEFINED, DataType.UNDEFINED]);
 		// Unresolved attributes prevent confirming
 		expect(component.isInvalid).toBeTrue();
 	});
 
 	it("should allow confirming when unconfigured attributes are ignored", () => {
-		init(overview({dataOnly: [missing(1, "b")], ignored: [1]}));
+		init(overview({unconfigured: [attribute(1, "b")], ignored: [1]}));
+		expect(row(1).get('presence')!.value).toEqual('IGNORED');
+		expect(component.numberIgnoredAttributes).toEqual(1);
 		expect(component.isInvalid).toBeFalse();
 
-		component.setIgnored(1, false);
+		component.setPresence(row(1), null);
 		expect(component.isInvalid).toBeTrue();
 
-		component.setIgnored(1, true);
+		component.setPresence(row(1), 'IGNORED');
 		expect(component.isInvalid).toBeFalse();
 	});
 
 	it("should ignore invalid matched attributes", () => {
 		init(overview({}));
-		forms(component.attributeConfigurationForm)[0].get('type')!.setValue(DataType.UNDEFINED);
+		row(0).get('type')!.setValue(DataType.UNDEFINED);
 		expect(component.isInvalid).toBeTrue();
 
-		component.setIgnored(0, true);
+		component.setPresence(row(0), 'IGNORED');
 		expect(component.isInvalid).toBeFalse();
 	});
 
 	it("should apply the estimation and include the attribute", () => {
-		const suggestion = column(1, "");
-		suggestion.type = DataType.INTEGER;
-		suggestion.scale = DataScale.INTERVAL;
-		init(overview({dataOnly: [missing(1, "b", suggestion)], ignored: [1]}));
+		const estimation = column(1, "");
+		estimation.type = DataType.INTEGER;
+		estimation.scale = DataScale.INTERVAL;
+		init(overview({unconfigured: [attribute(1, "b", estimation)], ignored: [1]}));
+		expect(component.getConfidence(1)).toBeNull();
 
-		component.applyEstimation(0);
+		component.applyEstimation(1);
 
-		const row = forms(component.dataOnlyForm)[0];
-		expect(row.get('type')!.value).toEqual(DataType.INTEGER);
-		expect(row.get('name')!.value).toEqual("b");
-		expect(row.get('index')!.value).toEqual(1);
-		expect(component.isIgnored(1)).toBeFalse();
+		expect(row(1).get('type')!.value).toEqual(DataType.INTEGER);
+		expect(row(1).get('name')!.value).toEqual("b");
+		expect(row(1).get('index')!.value).toEqual(1);
+		expect(component.isIgnored(row(1))).toBeFalse();
 		expect(component.getConfidence(1)).toEqual(0.8);
 		expect(component.isInvalid).toBeFalse();
 	});
 
+	it("should only show the confidence if the attribute has the estimated type", () => {
+		const estimation = column(0, "a");
+		init(overview({matchedEstimations: [estimation, null]}));
+		expect(component.getConfidence(0)).toEqual(0.8);
+		expect(component.getConfidence(1)).toBeNull();
+
+		row(0).get('type')!.setValue(DataType.INTEGER);
+		expect(component.getConfidence(0)).toBeNull();
+	});
+
 	it("should assign an unmatched configuration to an attribute without configuration", () => {
-		const configOnly = column(7, "old_name");
-		const dataOnly = missing(1, "b");
-		init(overview({configOnly: [configOnly], dataOnly: [dataOnly]}));
+		init(overview({unmatched: [column(7, "old_name")], unconfigured: [attribute(1, "b")]}));
 
-		component.assignConfigOnlyAttribute(component.configOnlyAttributes[0], component.dataOnlyAttributes[0]);
+		component.assignUnmatchedAttribute(component.unmatchedAttributes[0], 1);
 
-		const row = forms(component.dataOnlyForm)[0];
-		expect(row.get('name')!.value).toEqual("b");
-		expect(row.get('index')!.value).toEqual(1);
-		expect(row.get('type')!.value).toEqual(DataType.STRING);
-		expect(component.configOnlyAttributes).toEqual([]);
+		expect(row(1).get('name')!.value).toEqual("b");
+		expect(row(1).get('index')!.value).toEqual(1);
+		expect(row(1).get('type')!.value).toEqual(DataType.STRING);
+		expect(component.unmatchedAttributes).toEqual([]);
 		expect(component.isInvalid).toBeFalse();
 	});
 
 	it("should require unmatched configurations to be assigned or set to optional", () => {
-		init(overview({configOnly: [column(7, "old_name")], handleConfigOnly: 'ERROR'}));
-		const configOnly = component.configOnlyAttributes[0];
+		init(overview({unmatched: [column(7, "old_name")], handleConfigOnly: 'ERROR'}));
 		expect(component.isInvalid).toBeTrue();
 
-		component.setConfigOnlyPresence(configOnly, 'OPTIONAL');
+		component.setUnmatchedPresence(component.unmatchedAttributes[0], 'OPTIONAL');
 
 		expect(component.isInvalid).toBeFalse();
 		// Optional configurations are still shown
-		expect(component.configOnlyAttributes.map((a: ColumnConfiguration) => a.name)).toEqual(["old_name"]);
-		expect(component.configOnlyAttributes[0].presence).toEqual('OPTIONAL');
+		expect(component.unmatchedAttributes.map((a: ColumnConfiguration) => a.name)).toEqual(["old_name"]);
+		expect(component.unmatchedAttributes[0].presence).toEqual('OPTIONAL');
 
-		component.setConfigOnlyPresence(component.configOnlyAttributes[0], null);
-		expect(component.configOnlyAttributes[0].presence).toBeNull();
+		component.setUnmatchedPresence(component.unmatchedAttributes[0], null);
+		expect(component.unmatchedAttributes[0].presence).toBeNull();
 		expect(component.isInvalid).toBeTrue();
 
-		component.setConfigOnlyPresence(component.configOnlyAttributes[0], 'IGNORED');
+		component.setUnmatchedPresence(component.unmatchedAttributes[0], 'IGNORED');
 		expect(component.isInvalid).toBeFalse();
 	});
 
@@ -166,24 +188,24 @@ describe("DataConfigurationComponent", () => {
 		required.presence = 'REQUIRED';
 		const ignored = column(8, "ignored");
 		ignored.presence = 'IGNORED';
-		init(overview({configOnly: [required, ignored, column(9, "default")], handleConfigOnly: 'IGNORE'}));
+		init(overview({unmatched: [required, ignored, column(9, "default")], handleConfigOnly: 'IGNORE'}));
 
 		// Only the explicitly required configuration blocks
 		expect(component.isInvalid).toBeTrue();
-		expect(component.configOnlyAttributes.map((a: ColumnConfiguration) => component.isRequired(a)))
+		expect(component.unmatchedAttributes.map((a: ColumnConfiguration) => component.isRequired(a)))
 			.toEqual([true, false, false]);
 
-		component.setConfigOnlyPresence(component.configOnlyAttributes[0], 'OPTIONAL');
+		component.setUnmatchedPresence(component.unmatchedAttributes[0], 'OPTIONAL');
 		expect(component.isInvalid).toBeFalse();
 
-		component.setConfigOnlyPresence(component.configOnlyAttributes[2], 'REQUIRED');
+		component.setUnmatchedPresence(component.unmatchedAttributes[2], 'REQUIRED');
 		expect(component.isInvalid).toBeTrue();
 	});
 
 	it("should select the presence of attributes", () => {
-		init(overview({dataOnly: [missing(1, "b")], handleConfigOnly: 'ERROR'}));
-		const matched = forms(component.attributeConfigurationForm)[0];
-		const dataOnly = forms(component.dataOnlyForm)[0];
+		init(overview({unconfigured: [attribute(1, "b")], handleConfigOnly: 'ERROR'}));
+		const matched = row(0);
+		const unconfigured = row(1);
 
 		// Without explicit presence, the strategy decides
 		expect(component.getPresence(matched)).toEqual('DEFAULT');
@@ -201,19 +223,19 @@ describe("DataConfigurationComponent", () => {
 		expect(matched.get('presence')!.value).toBeNull();
 		expect(component.getPresence(matched)).toEqual('DEFAULT');
 
-		component.setPresence(dataOnly, 'IGNORED');
-		expect(component.isIgnored(1)).toBeTrue();
-		expect(component.getPresence(dataOnly)).toEqual('IGNORED');
+		component.setPresence(unconfigured, 'IGNORED');
+		expect(component.isIgnored(unconfigured)).toBeTrue();
+		expect(component.getPresence(unconfigured)).toEqual('IGNORED');
 		expect(component.isInvalid).toBeFalse();
 
-		component.setPresence(dataOnly, null);
-		expect(component.isIgnored(1)).toBeFalse();
-		expect(component.getPresence(dataOnly)).toEqual('DEFAULT');
+		component.setPresence(unconfigured, null);
+		expect(component.isIgnored(unconfigured)).toBeFalse();
+		expect(component.getPresence(unconfigured)).toEqual('DEFAULT');
 		expect(component.isInvalid).toBeTrue();
 	});
 
 	it("should change the handling of configurations missing in the data locally", () => {
-		init(overview({configOnly: [column(7, "old_name")], handleConfigOnly: 'ERROR'}));
+		init(overview({unmatched: [column(7, "old_name")], handleConfigOnly: 'ERROR'}));
 		expect(component.isInvalid).toBeTrue();
 
 		component.setHandleConfigOnly('IGNORE');
@@ -224,55 +246,58 @@ describe("DataConfigurationComponent", () => {
 		expect(configurationService.storeAttributeMatching).not.toHaveBeenCalled();
 
 		// The local handling is kept when initializing again
-		init(overview({configOnly: [column(7, "old_name")], handleConfigOnly: 'ERROR'}));
+		init(overview({unmatched: [column(7, "old_name")], handleConfigOnly: 'ERROR'}));
 		expect(component.handleConfigOnly).toEqual('IGNORE');
 	});
 
 	it("should store the matching when changing the handling of attributes missing in the configuration", () => {
-		init(overview({dataOnly: [missing(1, "b"), missing(3, "d")], ignored: [3]}));
+		init(overview({unconfigured: [attribute(1, "b"), attribute(3, "d")], ignored: [3]}));
 		component.setHandleConfigOnly('IGNORE');
 
 		component.setHandleDataOnly('REMOVE_ATTRIBUTE');
 
 		expect(configurationService.storeAttributeMatching).toHaveBeenCalledTimes(1);
-		const [attributes, , ignored, handling] = configurationService.storeAttributeMatching.calls.mostRecent().args;
-		// Unconfigured attributes are not sent, so the new handling applies to them
-		expect(attributes.map((a: ColumnConfiguration) => a.name)).toEqual(["a", "c"]);
-		expect(ignored).toEqual([3]);
+		const [attributes, , handling] = configurationService.storeAttributeMatching.calls.mostRecent().args;
+		// Unconfigured attributes are not sent, so the new handling applies to them, ignored ones stay ignored
+		expect(attributes.map((a: ColumnConfiguration) => [a.name, a.presence ?? null]))
+			.toEqual([["a", null], ["c", null], ["d", 'IGNORED']]);
 		expect(handling).toEqual({handleConfigOnly: 'IGNORE', handleDataOnly: 'REMOVE_ATTRIBUTE'});
 	});
 
 	it("should keep the local state", () => {
-		init(overview({dataOnly: [missing(1, "b")]}));
-		component.setIgnored(1, true);
+		init(overview({unconfigured: [attribute(1, "b")]}));
+		component.setPresence(row(1), 'IGNORED');
 
-		expect(configurationService.localAttributeMatching.ignoredAttributes).toEqual([1]);
+		expect(configurationService.localAttributeMatching.attributes[1].presence).toEqual('IGNORED');
 
-		init(overview({dataOnly: [missing(1, "b")]}));
-		expect(component.isIgnored(1)).toBeTrue();
+		init(overview({unconfigured: [attribute(1, "b")]}));
+		expect(component.isIgnored(row(1))).toBeTrue();
+		expect(component.unconfiguredPositions).toEqual([1]);
 	});
 
 	it("should store the matching including ignored attributes before storing the data", () => {
-		const configOnly = column(7, "old_name");
-		const discarded = column(8, "discarded");
-		const suggestion = column(1, "");
+		const estimation = column(1, "");
 		init(overview({
-			configOnly: [configOnly, discarded],
-			dataOnly: [missing(1, "b", suggestion), missing(3, "d")],
+			unmatched: [column(7, "old_name"), column(8, "discarded")],
+			unconfigured: [attribute(1, "b", estimation), attribute(3, "d")],
 			ignored: [2, 3],
 		}));
-		component.applyEstimation(0);
-		component.setConfigOnlyPresence(component.configOnlyAttributes[1], 'OPTIONAL');
+		component.applyEstimation(1);
+		component.setUnmatchedPresence(component.unmatchedAttributes[1], 'OPTIONAL');
 
 		component.confirmConfiguration();
 
 		expect(configurationService.storeAttributeMatching).toHaveBeenCalledTimes(1);
-		const [attributes, unmatched, ignored] = configurationService.storeAttributeMatching.calls.mostRecent().args;
-		// The ignored attribute without configuration is not sent, the configuration of the ignored matched one is kept
-		expect(attributes.map((a: ColumnConfiguration) => a.name)).toEqual(["a", "b", "c"]);
+		const [attributes, unmatched] = configurationService.storeAttributeMatching.calls.mostRecent().args;
+		// The ignored attributes are sent with their presence, with or without configuration
+		expect(attributes.map((a: ColumnConfiguration) => [a.name, a.type, a.presence ?? null])).toEqual([
+			["a", DataType.STRING, null],
+			["b", DataType.STRING, null],
+			["c", DataType.STRING, 'IGNORED'],
+			["d", DataType.UNDEFINED, 'IGNORED'],
+		]);
 		expect(unmatched.map((a: ColumnConfiguration) => [a.name, a.presence ?? null]))
 			.toEqual([["old_name", null], ["discarded", 'OPTIONAL']]);
-		expect(ignored).toEqual([2, 3]);
 		expect(dataService.storeData).toHaveBeenCalledOnceWith();
 	});
 });

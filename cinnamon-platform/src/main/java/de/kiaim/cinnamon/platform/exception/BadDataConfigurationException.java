@@ -28,6 +28,11 @@ public class BadDataConfigurationException extends BadRequestException {
 	 */
 	public static final String ATTRIBUTE_MISMATCH = "4";
 
+	/**
+	 * Exception code for a data configuration that violates the validation constraints.
+	 */
+	public static final String INVALID_CONFIGURATION = "5";
+
 	public BadDataConfigurationException(final String exceptionCode, final String message) {
 		super(exceptionCode, message);
 	}

@@ -28,7 +28,9 @@ public class AttributeMatchingRequest {
 	/**
 	 * Configurations of the attributes matched to the data.
 	 * The index refers to the attribute in the data.
-	 * Attributes of the data can be missing.
+	 * Attributes of the data can be missing, they stay unresolved.
+	 * Attributes with {@link de.kiaim.cinnamon.model.enumeration.AttributePresence#IGNORED} are not imported,
+	 * they do not require a type.
 	 * The content of the configurations is not validated to allow storing drafts.
 	 */
 	@Schema(description = "Configurations of the attributes matched to the data. The index refers to the attribute in the data. Attributes of the data can be missing.")
@@ -44,15 +46,6 @@ public class AttributeMatchingRequest {
 	@Schema(description = "Configurations of attributes that are not matched to the data. Their presence defines whether they cause an error when storing the dataset.")
 	@NotNull
 	private List<ColumnConfiguration> unmatchedAttributes = new ArrayList<>();
-
-	/**
-	 * Indices of the attributes in the data that are not imported.
-	 * The configuration of an ignored attribute can be contained in {@link #attributes}.
-	 * Takes precedence over the presence of the configurations in {@link #attributes}.
-	 */
-	@Schema(description = "Indices of the attributes in the data that are not imported. The configuration of an ignored attribute can be contained in attributes.")
-	@NotNull
-	private List<Integer> ignoredAttributes = new ArrayList<>();
 
 	/**
 	 * New handling of attributes only present in the configuration, null to keep the current one.

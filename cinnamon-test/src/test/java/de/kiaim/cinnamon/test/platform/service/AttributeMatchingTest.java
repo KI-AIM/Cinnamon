@@ -1,5 +1,8 @@
 package de.kiaim.cinnamon.test.platform.service;
 
+import java.util.HashSet;
+import de.kiaim.cinnamon.platform.helper.AttributeMatcher;
+import de.kiaim.cinnamon.platform.model.dto.DataAttribute;
 import de.kiaim.cinnamon.model.configuration.data.ImportConfigurationDTO;
 import de.kiaim.cinnamon.model.configuration.data.attributes.DataConfiguration;
 import de.kiaim.cinnamon.model.data.DataSet;
@@ -88,10 +91,10 @@ class AttributeMatchingTest extends DatabaseTest {
 				HandleDataOnlyStrategy.ERROR));
 
 		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
-		assertEquals(ALL_COLUMNS, names(overview.getImportConfiguration().getAttributes()));
-		assertEquals(List.of(0, 1, 2, 3, 4, 5), indices(overview.getImportConfiguration().getAttributes()));
-		assertTrue(overview.getConfigOnlyAttributes().isEmpty());
-		assertTrue(overview.getDataOnlyAttributes().isEmpty());
+		assertEquals(ALL_COLUMNS, names(overview.getMatchedAttributes()));
+		assertEquals(List.of(0, 1, 2, 3, 4, 5), indices(overview.getMatchedAttributes()));
+		assertTrue(overview.getUnmatchedAttributes().isEmpty());
+		assertTrue(dataOnly(overview).isEmpty());
 
 		// The import configuration is kept as entered
 		final var stored = getTestProject().getOriginalData().getImportConfiguration().getAttributes();
@@ -110,7 +113,7 @@ class AttributeMatchingTest extends DatabaseTest {
 				HandleDataOnlyStrategy.ERROR));
 
 		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
-		assertEquals(ALL_COLUMNS, names(overview.getImportConfiguration().getAttributes()));
+		assertEquals(ALL_COLUMNS, names(overview.getMatchedAttributes()));
 	}
 
 	@Test
@@ -124,11 +127,11 @@ class AttributeMatchingTest extends DatabaseTest {
 				HandleDataOnlyStrategy.REMOVE_ATTRIBUTE));
 
 		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
-		assertEquals(ALL_COLUMNS.subList(0, 5), names(overview.getImportConfiguration().getAttributes()));
-		assertEquals(List.of("extra"), names(overview.getConfigOnlyAttributes()));
-		assertEquals(1, overview.getDataOnlyAttributes().size());
-		assertEquals(5, overview.getDataOnlyAttributes().get(0).getIndex());
-		assertEquals("column5_string", overview.getDataOnlyAttributes().get(0).getName());
+		assertEquals(ALL_COLUMNS.subList(0, 5), names(overview.getMatchedAttributes()));
+		assertEquals(List.of("extra"), names(overview.getUnmatchedAttributes()));
+		assertEquals(1, dataOnly(overview).size());
+		assertEquals(5, dataOnly(overview).get(0).getIndex());
+		assertEquals("column5_string", dataOnly(overview).get(0).getName());
 	}
 
 	@Test
@@ -155,7 +158,7 @@ class AttributeMatchingTest extends DatabaseTest {
 				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.ERROR,
 				HandleDataOnlyStrategy.ERROR));
 		assertEquals(List.of("extra"),
-		             names(databaseService.getAttributeImportOverview(getTestProject()).getConfigOnlyAttributes()));
+		             names(databaseService.getAttributeImportOverview(getTestProject()).getUnmatchedAttributes()));
 
 		final var exception = assertThrows(BadDataConfigurationException.class,
 		                                   () -> databaseService.storeOriginalDataset(getTestProject()));
@@ -173,7 +176,7 @@ class AttributeMatchingTest extends DatabaseTest {
 		databaseService.storeImportConfiguration(testProject, importConfiguration(
 				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.IGNORE,
 				HandleDataOnlyStrategy.ERROR));
-		assertEquals(1, databaseService.getAttributeImportOverview(getTestProject()).getDataOnlyAttributes().size());
+		assertEquals(1, dataOnly(databaseService.getAttributeImportOverview(getTestProject())).size());
 
 		assertThrows(BadDataConfigurationException.class,
 		             () -> databaseService.storeOriginalDataset(getTestProject()));
@@ -221,8 +224,8 @@ class AttributeMatchingTest extends DatabaseTest {
 				HandleDataOnlyStrategy.ESTIMATE_CONFIG));
 
 		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
-		assertEquals(ALL_COLUMNS, names(overview.getImportConfiguration().getAttributes()));
-		assertTrue(overview.getDataOnlyAttributes().isEmpty());
+		assertEquals(ALL_COLUMNS, names(overview.getMatchedAttributes()));
+		assertTrue(dataOnly(overview).isEmpty());
 	}
 
 	@Test
@@ -240,16 +243,16 @@ class AttributeMatchingTest extends DatabaseTest {
 				HandleDataOnlyStrategy.ERROR));
 
 		AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
-		assertEquals(ALL_COLUMNS.subList(0, 5), names(overview.getImportConfiguration().getAttributes()));
-		assertEquals(List.of("column5_string"), names(overview.getConfigOnlyAttributes()));
+		assertEquals(ALL_COLUMNS.subList(0, 5), names(overview.getMatchedAttributes()));
+		assertEquals(List.of("column5_string"), names(overview.getUnmatchedAttributes()));
 
 		// Upload the full file, the previously unmatched attribute must be matched again
 		databaseService.storeFile(getTestProject(), ResourceHelper.loadCsvFile());
 
 		overview = databaseService.getAttributeImportOverview(getTestProject());
-		assertEquals(ALL_COLUMNS, names(overview.getImportConfiguration().getAttributes()));
-		assertTrue(overview.getConfigOnlyAttributes().isEmpty());
-		assertTrue(overview.getDataOnlyAttributes().isEmpty());
+		assertEquals(ALL_COLUMNS, names(overview.getMatchedAttributes()));
+		assertTrue(overview.getUnmatchedAttributes().isEmpty());
+		assertTrue(dataOnly(overview).isEmpty());
 	}
 
 	@Test
@@ -261,7 +264,7 @@ class AttributeMatchingTest extends DatabaseTest {
 				HandleDataOnlyStrategy.ERROR));
 
 		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
-		assertEquals(ALL_COLUMNS, names(overview.getImportConfiguration().getAttributes()));
+		assertEquals(ALL_COLUMNS, names(overview.getMatchedAttributes()));
 	}
 
 	@Test
@@ -273,11 +276,11 @@ class AttributeMatchingTest extends DatabaseTest {
 				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.ERROR,
 				HandleDataOnlyStrategy.REMOVE_ATTRIBUTE));
 
-		final var missing = databaseService.getAttributeImportOverview(getTestProject()).getDataOnlyAttributes();
+		final var missing = dataOnly(databaseService.getAttributeImportOverview(getTestProject()));
 		assertEquals(1, missing.size());
 		assertEquals(3, missing.get(0).getIndex());
-		assertNotNull(missing.get(0).getSuggestedConfiguration());
-		assertEquals(DataType.DECIMAL, missing.get(0).getSuggestedConfiguration().getType());
+		assertNotNull(missing.get(0).getEstimatedConfiguration());
+		assertEquals(DataType.DECIMAL, missing.get(0).getEstimatedConfiguration().getType());
 		assertNotNull(missing.get(0).getConfidence());
 	}
 
@@ -295,15 +298,15 @@ class AttributeMatchingTest extends DatabaseTest {
 		request.setUnmatchedAttributes(List.of(ignored));
 
 		final AttributeImportOverview overview = databaseService.storeAttributeMatching(testProject, request);
-		assertEquals(List.of(0, 1, 2, 3, 5), indices(overview.getImportConfiguration().getAttributes()));
-		assertEquals(List.of("ignored"), names(overview.getConfigOnlyAttributes()));
-		assertEquals(1, overview.getDataOnlyAttributes().size());
-		assertEquals(removed.getIndex(), overview.getDataOnlyAttributes().get(0).getIndex());
+		assertEquals(List.of(0, 1, 2, 3, 5), indices(overview.getMatchedAttributes()));
+		assertEquals(List.of("ignored"), names(overview.getUnmatchedAttributes()));
+		assertEquals(1, dataOnly(overview).size());
+		assertEquals(removed.getIndex(), dataOnly(overview).get(0).getIndex());
 
 		// Persisted
 		final AttributeImportOverview reloaded = databaseService.getAttributeImportOverview(getTestProject());
-		assertEquals(List.of(0, 1, 2, 3, 5), indices(reloaded.getImportConfiguration().getAttributes()));
-		assertEquals(List.of("ignored"), names(reloaded.getConfigOnlyAttributes()));
+		assertEquals(List.of(0, 1, 2, 3, 5), indices(reloaded.getMatchedAttributes()));
+		assertEquals(List.of("ignored"), names(reloaded.getUnmatchedAttributes()));
 	}
 
 	@Test
@@ -327,8 +330,8 @@ class AttributeMatchingTest extends DatabaseTest {
 		// Changes are kept when matching against a new file
 		databaseService.storeFile(getTestProject(), ResourceHelper.loadCsvFile());
 		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
-		assertEquals(DataType.INTEGER, overview.getImportConfiguration().getAttributes().get(5).getType());
-		assertEquals(List.of("ignored"), names(overview.getConfigOnlyAttributes()));
+		assertEquals(DataType.INTEGER, overview.getMatchedAttributes().get(5).getType());
+		assertEquals(List.of("ignored"), names(overview.getUnmatchedAttributes()));
 	}
 
 	@Test
@@ -403,9 +406,9 @@ class AttributeMatchingTest extends DatabaseTest {
 				"configuration", "config.yaml", "text/yaml", configuration.getBytes(StandardCharsets.UTF_8)), parameters);
 
 		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
-		assertEquals(List.of("column0_boolean"), names(overview.getImportConfiguration().getAttributes()));
-		assertEquals(List.of("unknown_a", "unknown_b"), names(overview.getConfigOnlyAttributes()));
-		assertEquals(5, overview.getDataOnlyAttributes().size());
+		assertEquals(List.of("column0_boolean"), names(overview.getMatchedAttributes()));
+		assertEquals(List.of("unknown_a", "unknown_b"), names(overview.getUnmatchedAttributes()));
+		assertEquals(5, dataOnly(overview).size());
 	}
 
 	@Test
@@ -431,9 +434,9 @@ class AttributeMatchingTest extends DatabaseTest {
 		importConfigurationFile(configuration, "import");
 
 		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
-		assertEquals(List.of("column0_boolean"), names(overview.getImportConfiguration().getAttributes()));
-		assertEquals(List.of("unknown_a"), names(overview.getConfigOnlyAttributes()));
-		assertEquals(5, overview.getDataOnlyAttributes().size());
+		assertEquals(List.of("column0_boolean"), names(overview.getMatchedAttributes()));
+		assertEquals(List.of("unknown_a"), names(overview.getUnmatchedAttributes()));
+		assertEquals(5, dataOnly(overview).size());
 	}
 
 	@Test
@@ -507,8 +510,8 @@ class AttributeMatchingTest extends DatabaseTest {
 		// The exported configuration can be imported again
 		importConfigurationFile(exported, "import");
 		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
-		assertEquals(ALL_COLUMNS, names(overview.getImportConfiguration().getAttributes()));
-		assertTrue(overview.getConfigOnlyAttributes().isEmpty());
+		assertEquals(ALL_COLUMNS, names(overview.getMatchedAttributes()));
+		assertTrue(overview.getUnmatchedAttributes().isEmpty());
 	}
 
 	@Test
@@ -522,9 +525,9 @@ class AttributeMatchingTest extends DatabaseTest {
 
 		// The configuration of ignored attributes is kept
 		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
-		assertEquals(ALL_COLUMNS, names(overview.getImportConfiguration().getAttributes()));
+		assertEquals(ALL_COLUMNS, names(overview.getMatchedAttributes()));
 		assertEquals(List.of(1, 3), overview.getIgnoredAttributes());
-		assertTrue(overview.getDataOnlyAttributes().isEmpty());
+		assertTrue(dataOnly(overview).isEmpty());
 
 		// The dataset only contains the remaining attributes, re-indexed
 		assertNotNull(databaseService.storeOriginalDataset(getTestProject()));
@@ -596,7 +599,7 @@ class AttributeMatchingTest extends DatabaseTest {
 
 		final AttributeMatchingRequest request = new AttributeMatchingRequest();
 		request.setAttributes(attributes);
-		request.setIgnoredAttributes(List.of(5));
+		ignore(request, 5);
 		final AttributeImportOverview overview = databaseService.storeAttributeMatching(getTestProject(), request);
 		assertEquals(List.of(5), overview.getIgnoredAttributes());
 
@@ -615,7 +618,7 @@ class AttributeMatchingTest extends DatabaseTest {
 				getTestProject().getOriginalData().getImportConfiguration().getAttributes(), getTestProject());
 		final AttributeImportOverview rematched = databaseService.getAttributeImportOverview(getTestProject());
 		assertEquals(List.of(5), rematched.getIgnoredAttributes());
-		assertEquals(List.of(5), rematched.getDataOnlyAttributes().stream().map(a -> a.getIndex()).toList());
+		assertEquals(List.of(5), dataOnly(rematched).stream().map(a -> a.getIndex()).toList());
 
 		assertNotNull(databaseService.storeOriginalDataset(getTestProject()));
 	}
@@ -628,7 +631,7 @@ class AttributeMatchingTest extends DatabaseTest {
 
 		final AttributeMatchingRequest request = new AttributeMatchingRequest();
 		request.setAttributes(estimatedAttributes());
-		request.setIgnoredAttributes(List.of(2));
+		ignore(request, 2);
 		databaseService.storeAttributeMatching(getTestProject(), request);
 
 		// Reordered columns, the ignored attribute is identified by its name
@@ -641,7 +644,7 @@ class AttributeMatchingTest extends DatabaseTest {
 
 		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
 		assertEquals(List.of(0), overview.getIgnoredAttributes());
-		assertEquals("column2_date_time", overview.getImportConfiguration().getAttributes().get(0).getName());
+		assertEquals("column2_date_time", overview.getMatchedAttributes().get(0).getName());
 	}
 
 	@Test
@@ -663,8 +666,8 @@ class AttributeMatchingTest extends DatabaseTest {
 		final AttributeImportOverview overview = databaseService.storeAttributeMatching(getTestProject(), request);
 
 		// The discarded attribute is still shown
-		assertEquals(List.of("extra"), names(overview.getConfigOnlyAttributes()));
-		assertEquals(AttributePresence.OPTIONAL, overview.getConfigOnlyAttributes().get(0).getPresence());
+		assertEquals(List.of("extra"), names(overview.getUnmatchedAttributes()));
+		assertEquals(AttributePresence.OPTIONAL, overview.getUnmatchedAttributes().get(0).getPresence());
 
 		assertNotNull(databaseService.storeOriginalDataset(getTestProject()));
 	}
@@ -688,19 +691,19 @@ class AttributeMatchingTest extends DatabaseTest {
 		// Attributes ignored by the previous strategy become unresolved again
 		final AttributeMatchingRequest error = new AttributeMatchingRequest();
 		error.setAttributes(attributes);
-		error.setIgnoredAttributes(List.of(5));
+		ignore(error, 5);
 		error.setHandleDataOnly(HandleDataOnlyStrategy.ERROR);
 		overview = databaseService.storeAttributeMatching(getTestProject(), error);
 		assertTrue(overview.getIgnoredAttributes().isEmpty());
-		assertEquals(List.of(5), overview.getDataOnlyAttributes().stream().map(a -> a.getIndex()).toList());
+		assertEquals(List.of(5), dataOnly(overview).stream().map(a -> a.getIndex()).toList());
 
 		// Estimating configures the unresolved attribute
 		final AttributeMatchingRequest estimate = new AttributeMatchingRequest();
 		estimate.setAttributes(attributes);
 		estimate.setHandleDataOnly(HandleDataOnlyStrategy.ESTIMATE_CONFIG);
 		overview = databaseService.storeAttributeMatching(getTestProject(), estimate);
-		assertEquals(ALL_COLUMNS, names(overview.getImportConfiguration().getAttributes()));
-		assertTrue(overview.getDataOnlyAttributes().isEmpty());
+		assertEquals(ALL_COLUMNS, names(overview.getMatchedAttributes()));
+		assertTrue(dataOnly(overview).isEmpty());
 	}
 
 	@Test
@@ -720,7 +723,7 @@ class AttributeMatchingTest extends DatabaseTest {
 		final AttributeImportOverview overview = databaseService.storeAttributeMatching(getTestProject(), request);
 
 		assertEquals(HandleConfigOnlyStrategy.IGNORE, overview.getImportConfiguration().getHandleConfigOnly());
-		assertEquals(List.of("extra"), names(overview.getConfigOnlyAttributes()));
+		assertEquals(List.of("extra"), names(overview.getUnmatchedAttributes()));
 		assertNotNull(databaseService.storeOriginalDataset(getTestProject()));
 	}
 
@@ -766,9 +769,9 @@ class AttributeMatchingTest extends DatabaseTest {
 
 		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
 		assertEquals(List.of(5), overview.getIgnoredAttributes());
-		assertEquals(List.of("column0_boolean"), names(overview.getImportConfiguration().getAttributes()));
-		assertEquals(List.of("unknown_a"), names(overview.getConfigOnlyAttributes()));
-		assertEquals(AttributePresence.OPTIONAL, overview.getConfigOnlyAttributes().get(0).getPresence());
+		assertEquals(List.of("column0_boolean"), names(overview.getMatchedAttributes()));
+		assertEquals(List.of("unknown_a"), names(overview.getUnmatchedAttributes()));
+		assertEquals(AttributePresence.OPTIONAL, overview.getUnmatchedAttributes().get(0).getPresence());
 	}
 
 	private ConfigurationImportSummary importConfigurationFile(final String configuration,
@@ -778,6 +781,32 @@ class AttributeMatchingTest extends DatabaseTest {
 		parameters.setConfigurationsToImport(Set.of(configurationToImport));
 		return configurationService.importConfigurations(getTestProject(), new MockMultipartFile(
 				"configuration", "config.yaml", "text/yaml", configuration.getBytes(StandardCharsets.UTF_8)), parameters);
+	}
+
+	private List<DataAttribute> dataOnly(final AttributeImportOverview overview) {
+		final Set<Integer> matched = new HashSet<>();
+		overview.getMatchedAttributes().forEach(a -> matched.add(a.getIndex()));
+		return overview.getDataAttributes().stream().filter(a -> !matched.contains(a.getIndex())).toList();
+	}
+
+	/**
+	 * Ignores the given attributes of the data in the request by setting their presence.
+	 * Adds configurations without type for attributes without configuration.
+	 */
+	private void ignore(final AttributeMatchingRequest request, final Integer... indices) {
+		final List<ColumnConfiguration> attributes = new ArrayList<>();
+		request.getAttributes().forEach(a -> attributes.add(AttributeMatcher.copy(a)));
+		for (final int index : indices) {
+			final ColumnConfiguration attribute = attributes.stream().filter(a -> a.getIndex() == index).findFirst()
+			                                                .orElseGet(() -> {
+				                                                final var added = new ColumnConfiguration(
+						                                                index, null, null, null, new ArrayList<>());
+				                                                attributes.add(added);
+				                                                return added;
+			                                                });
+			attribute.setPresence(AttributePresence.IGNORED);
+		}
+		request.setAttributes(attributes);
 	}
 
 	private ColumnConfiguration findByName(final List<ColumnConfiguration> attributes, final String name) {

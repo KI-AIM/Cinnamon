@@ -10,6 +10,7 @@ import de.kiaim.cinnamon.model.configuration.data.file.FileType;
 import de.kiaim.cinnamon.model.data.IntegerData;
 import de.kiaim.cinnamon.model.enumeration.DataSourceType;
 import de.kiaim.cinnamon.model.enumeration.DataType;
+import de.kiaim.cinnamon.model.enumeration.HandleDataOnlyStrategy;
 import de.kiaim.cinnamon.platform.exception.ApiException;
 import de.kiaim.cinnamon.platform.model.dto.DataConfigurationEstimation;
 import de.kiaim.cinnamon.platform.model.entity.DataSetEntity;
@@ -457,80 +458,54 @@ class DataControllerTest extends ControllerTest {
 	void estimateConfiguration() throws Exception {
 		postFile(false, false);
 
-		final String result = mockMvc.perform(get("/api/project/" + testProject.getExternalId() + "/data/estimation"))
-		                             .andExpect(status().isOk())
-		                             .andReturn().getResponse().getContentAsString();
+		estimateDataConfiguration();
 
-		final DataConfigurationEstimation estimation = objectMapper.readValue(result, DataConfigurationEstimation.class);
-
+		final var importResult = getTestProject().getOriginalData().getImportResult();
 		final DataConfiguration expectedConfiguration = DataConfigurationTestHelper.generateEstimatedConfiguration();
-		assertEquals(expectedConfiguration, estimation.getDataConfiguration(), "Returned configuration is wrong!");
-
-		float[] expectedConfidences = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
-		assertArrayEquals(expectedConfidences, estimation.getConfidences());
+		assertEquals(expectedConfiguration, importResult.getDataConfiguration(), "Estimated configuration is wrong!");
+		assertEquals(List.of(1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f), importResult.getEstimatedConfidences());
 	}
 
-	@Test
-	void estimateConfigurationNoFile() throws Exception {
-		mockMvc.perform(get("/api/project/" + testProject.getExternalId() + "/data/estimation"))
-		       .andExpect(status().isBadRequest())
-		       .andExpect(errorMessage("Estimating the data configuration requires the file for the dataset to be selected!"));
-	}
 
-	@Test
-	void storeConfigJson() throws Exception {
-		final String jsonConfiguration = DataConfigurationTestHelper.generateDataConfigurationAsJson();
-		testStoreConfig(jsonConfiguration);
-	}
 
-	@Test
-	void storeConfigYaml() throws Exception {
-		final String yamlConfiguration = DataConfigurationTestHelper.generateDataConfigurationAsYaml();
-		testStoreConfig(yamlConfiguration);
-	}
 
-	@Test
-	void storeConfigUndefinedDataType() throws Exception {
-		var configuration = DataConfigurationTestHelper.generateDataConfiguration();
-		configuration.getConfigurations().get(0).setType(DataType.UNDEFINED);
-		var string = jsonMapper.writeValueAsString(configuration);
-		testStoreConfig(string);
-	}
 
 	@Test
 	void storeConfigDuplicateName() throws Exception {
-		postFile();
+		postFileAndFileConfiguration();
 
 		var configuration = DataConfigurationTestHelper.generateDataConfiguration();
 		var name = configuration.getConfigurations().get(0).getName();
 		configuration.getConfigurations().get(1).setName(name);
-		var string = jsonMapper.writeValueAsString(configuration);
 
-		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data")
-				                .param("configuration", string))
+		mockMvc.perform(put("/api/project/" + testProject.getExternalId() + "/data/configuration/matching")
+				                .contentType(MediaType.APPLICATION_JSON)
+				                .content("{\"attributes\": " +
+				                         jsonMapper.writeValueAsString(configuration.getConfigurations()) + "}"))
 		       .andExpect(status().isBadRequest())
 		       .andExpect(errorMessage("Request validation failed"))
 		       .andExpect(errorCode(ApiException.assembleErrorCode("3", "2", "1")))
-		       .andExpect(validationError(2, "configuration.configurations[0].name", "All column names must be unique!"))
-		       .andExpect(validationError(2, "configuration.configurations[1].name", "All column names must be unique!"));
+		       .andExpect(validationError(2, "attributes[0].name", "All column names must be unique!"))
+		       .andExpect(validationError(2, "attributes[1].name", "All column names must be unique!"));
 	}
 
 	@Test
 	void storeConfigDuplicateIndex() throws Exception {
-		postFile();
+		postFileAndFileConfiguration();
 
 		var configuration = DataConfigurationTestHelper.generateDataConfiguration();
 		var index = configuration.getConfigurations().get(0).getIndex();
 		configuration.getConfigurations().get(1).setIndex(index);
-		var string = jsonMapper.writeValueAsString(configuration);
 
-		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data")
-				                .param("configuration", string))
+		mockMvc.perform(put("/api/project/" + testProject.getExternalId() + "/data/configuration/matching")
+				                .contentType(MediaType.APPLICATION_JSON)
+				                .content("{\"attributes\": " +
+				                         jsonMapper.writeValueAsString(configuration.getConfigurations()) + "}"))
 		       .andExpect(status().isBadRequest())
 		       .andExpect(errorMessage("Request validation failed"))
 		       .andExpect(errorCode(ApiException.assembleErrorCode("3", "2", "1")))
-		       .andExpect(validationError(2, "configuration.configurations[0].index", "All column indices must be unique!"))
-		       .andExpect(validationError(2, "configuration.configurations[1].index", "All column indices must be unique!"));
+		       .andExpect(validationError(2, "attributes[0].index", "All column indices must be unique!"))
+		       .andExpect(validationError(2, "attributes[1].index", "All column indices must be unique!"));
 	}
 
 	@Test
@@ -539,12 +514,16 @@ class DataControllerTest extends ControllerTest {
 		estimateDataConfiguration();
 
 		var project = getTestProject();
-		var configuration = project.getOriginalData().getImportResult().getDataConfiguration();
+		var configuration = project.getOriginalData().getImportResult().getMatchedAttributes();
 		configuration.getConfigurations().get(3).setName("invalid");
-		var string = jsonMapper.writeValueAsString(configuration);
 
-		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data")
-				                .param("configuration", string))
+		mockMvc.perform(put("/api/project/" + testProject.getExternalId() + "/data/configuration/matching")
+				                .contentType(MediaType.APPLICATION_JSON)
+				                .content("{\"attributes\": " +
+				                         jsonMapper.writeValueAsString(configuration.getConfigurations()) + "}"))
+		       .andExpect(status().isOk());
+
+		mockMvc.perform(post("/api/project/" + testProject.getExternalId() + "/data"))
 		       .andExpect(status().isBadRequest())
 		       .andExpect(errorMessage("Attribute number 4 with name 'invalid' does not match the column name of the FHIR bundle 'Observation.meta.source'"))
 		       .andExpect(errorCode(ApiException.assembleErrorCode("1", "9", "3")));
@@ -552,44 +531,41 @@ class DataControllerTest extends ControllerTest {
 
 	@Test
 	void storeDataUndefinedDataType() throws Exception {
+		postFileAndFileConfiguration();
 		var configuration = DataConfigurationTestHelper.generateDataConfiguration();
 		configuration.getConfigurations().get(0).setType(DataType.UNDEFINED);
-		var string = jsonMapper.writeValueAsString(configuration);
+		putImportConfiguration(configuration);
 
-		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data")
-				                .param("configuration", string))
+		mockMvc.perform(post("/api/project/" + testProject.getExternalId() + "/data"))
 		       .andExpect(status().isBadRequest())
-		       .andExpect(errorMessage("Request validation failed"))
-		       .andExpect(errorCode(ApiException.assembleErrorCode("3", "2", "1")));
+		       .andExpect(errorMessage("The data configuration is invalid."))
+		       .andExpect(errorCode(ApiException.assembleErrorCode("1", "9", "5")));
 	}
 
 	@Test
 	void storeDataMissingDateFormat() throws Exception {
+		postFileAndFileConfiguration();
 		var configuration = DataConfigurationTestHelper.generateDataConfiguration();
 		configuration.getConfigurations().get(1).getConfigurations().clear();
-		var string = jsonMapper.writeValueAsString(configuration);
+		putImportConfiguration(configuration);
 
-		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data").param("configuration", string))
+		mockMvc.perform(post("/api/project/" + testProject.getExternalId() + "/data"))
 		       .andExpect(status().isBadRequest())
-		       .andExpect(errorMessage("Request validation failed"))
-		       .andExpect(errorCode(ApiException.assembleErrorCode("3", "2", "1")))
-		       .andExpect(validationError("configuration.configurations[1].configurations",
+		       .andExpect(errorMessage("The data configuration is invalid."))
+		       .andExpect(errorCode(ApiException.assembleErrorCode("1", "9", "5")))
+		       .andExpect(validationError("configurations[1].configurations",
 		                                  "The format must be provided for Date attributes!"));
 	}
 
 	@Test
 	void storeDataRangeMismatch() throws Exception {
+		postFileAndFileConfiguration();
 		var configuration = DataConfigurationTestHelper.generateDataConfiguration();
 		var range = new RangeConfiguration(new IntegerData(1), new IntegerData(10));
 		configuration.getConfigurations().get(1).getConfigurations().add(range);
-		var string = jsonMapper.writeValueAsString(configuration);
 
-		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data").param("configuration", string))
-		       .andExpect(status().isBadRequest())
-		       .andExpect(errorMessage("Request validation failed"))
-		       .andExpect(errorCode(ApiException.assembleErrorCode("3", "2", "1")))
-		       .andExpect(validationError("configuration.configurations[1]",
-		                                  "Could not convert 'minValue' and 'maxValue' of RangeConfiguration because of an invalid format!"));
+		putImportConfiguration(configuration, HandleDataOnlyStrategy.ERROR)
+				.andExpect(status().isBadRequest());
 	}
 
 	@Test
@@ -600,9 +576,8 @@ class DataControllerTest extends ControllerTest {
 
 		final DataConfiguration configuration = DataConfigurationTestHelper.generateDataConfiguration();
 
-		String result = mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data")
-				                                .param("configuration",
-				                                       objectMapper.writeValueAsString(configuration)))
+		putImportConfiguration(configuration);
+		String result = mockMvc.perform(post("/api/project/" + testProject.getExternalId() + "/data"))
 		                       .andExpect(status().isOk())
 		                       .andReturn().getResponse().getContentAsString();
 
@@ -631,17 +606,15 @@ class DataControllerTest extends ControllerTest {
 		postFileAndFileConfiguration();
 
 		final DataConfiguration configuration = DataConfigurationTestHelper.generateDataConfiguration();
-		var result = mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data")
-				                             .param("configuration",
-				                                    objectMapper.writeValueAsString(configuration)))
+		putImportConfiguration(configuration);
+		var result = mockMvc.perform(post("/api/project/" + testProject.getExternalId() + "/data"))
 		                    .andExpect(status().isOk())
 		                    .andReturn().getResponse().getContentAsString();
 		final long dataSetId = assertDoesNotThrow(() -> Long.parseLong(result.trim()));
 		final DataSetEntity dataset = dataSetRepository.findById(dataSetId).get();
 
 		final DataConfiguration configurationUpdate = DataConfigurationTestHelper.generateDataConfiguration("[0-9]*");
-		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data/configuration")
-				                .param("configuration", objectMapper.writeValueAsString(configurationUpdate)))
+		putImportConfiguration(configurationUpdate, HandleDataOnlyStrategy.ERROR)
 		       .andExpect(status().isBadRequest());
 
 		assertTrue(dataset.isStoredData(), "Dataset should have been deleted!");
@@ -649,10 +622,7 @@ class DataControllerTest extends ControllerTest {
 
 	@Test
 	void storeDataNoFile() throws Exception {
-		final DataConfiguration configuration = DataConfigurationTestHelper.generateDataConfiguration();
-		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data")
-				                .param("configuration",
-				                       objectMapper.writeValueAsString(configuration)))
+		mockMvc.perform(post("/api/project/" + testProject.getExternalId() + "/data"))
 		       .andExpect(status().isBadRequest())
 		       .andExpect(errorMessage("Storing the dataset requires the file for the dataset to be selected!"));
 	}
@@ -679,9 +649,8 @@ class DataControllerTest extends ControllerTest {
 
 		// Store the file
 		final DataConfiguration configuration = DataConfigurationTestHelper.generateDataConfiguration();
-		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data")
-				                .param("configuration",
-				                       objectMapper.writeValueAsString(configuration)))
+		putImportConfiguration(configuration);
+		mockMvc.perform(post("/api/project/" + testProject.getExternalId() + "/data"))
 		       .andExpect(status().isBadRequest())
 		       .andExpect(errorCode("PLATFORM_1_13_2"))
 		       .andExpect(errorMessage("The row 1 contains too many values: expected 6, but got 7!"));
@@ -709,9 +678,8 @@ class DataControllerTest extends ControllerTest {
 
 		// Store the file
 		final DataConfiguration configuration = DataConfigurationTestHelper.generateDataConfiguration();
-		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data")
-				                .param("configuration",
-				                       objectMapper.writeValueAsString(configuration)))
+		putImportConfiguration(configuration);
+		mockMvc.perform(post("/api/project/" + testProject.getExternalId() + "/data"))
 		       .andExpect(status().isBadRequest())
 		       .andExpect(errorCode("PLATFORM_1_13_1"))
 		       .andExpect(errorMessage("The row 1 contains too few values: expected 6, but got 5!"));
@@ -740,9 +708,8 @@ class DataControllerTest extends ControllerTest {
 		postFileAndFileConfiguration();
 
 		final DataConfiguration configuration = DataConfigurationTestHelper.generateDataConfiguration();
-		var result = mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data")
-				                             .param("configuration",
-				                                    objectMapper.writeValueAsString(configuration)))
+		putImportConfiguration(configuration);
+		var result = mockMvc.perform(post("/api/project/" + testProject.getExternalId() + "/data"))
 		                    .andExpect(status().isOk())
 		                    .andReturn().getResponse().getContentAsString();
 		final long dataSetId = assertDoesNotThrow(() -> Long.parseLong(result.trim()));
@@ -754,10 +721,7 @@ class DataControllerTest extends ControllerTest {
 		assertTrue(dataset.isConfirmedData(), "Dataset should have been confirmed!");
 
 		final DataConfiguration configurationUpdate = DataConfigurationTestHelper.generateDataConfiguration("[0-9]*");
-		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data/configuration")
-				                .param("configuration",
-				                       objectMapper.writeValueAsString(
-						                       configurationUpdate)))
+		putImportConfiguration(configurationUpdate, HandleDataOnlyStrategy.ERROR)
 		       .andExpect(status().isBadRequest())
 		       .andExpect(errorMessage("The data has already been stored!"));
 	}
@@ -1307,38 +1271,6 @@ class DataControllerTest extends ControllerTest {
 
 	private String wrapInQuotes(final String value) {
 		return "\"" + value + "\"";
-	}
-
-	private void testStoreConfig(final String configuration) throws Exception {
-		postFileAndFileConfiguration();
-
-		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data/configuration")
-				                .param("configuration", configuration))
-		       .andExpect(status().isOk());
-		assertNull(getTestProject().getOriginalData().getDataSet(), "Dataset should not exist!");
-		assertEquals(".*",
-		             ((StringPatternConfiguration) testProject.getOriginalData().getImportResult()
-		                                                      .getDataConfiguration().getConfigurations().get(5)
-		                                                      .getConfigurations().get(0))
-				             .getPattern(),
-		             "Type of first column does not match!");
-
-		final DataConfiguration configurationUpdate = DataConfigurationTestHelper.generateDataConfiguration("[0-9]*");
-
-		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data/configuration")
-				                .param("configuration",
-				                       objectMapper.writeValueAsString(
-						                       configurationUpdate)))
-		       .andExpect(status().isOk())
-		       .andReturn().getResponse().getContentAsString();
-
-		testUser = getTestUser();
-		assertNull(getTestProject().getOriginalData().getDataSet(), "Dataset should not exist!");
-		assertEquals("[0-9]*",
-		             ((StringPatternConfiguration) testProject.getOriginalData().getImportResult()
-		                                                      .getDataConfiguration().getConfigurations().get(5)
-		                                                      .getConfigurations().get(0)).getPattern(),
-		             "Type of first column does not match!");
 	}
 
 }

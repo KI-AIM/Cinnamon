@@ -76,6 +76,25 @@ public class ImportResultEntity {
 	private DataConfiguration dataConfiguration = null;
 
 	/**
+	 * Estimated configurations of all attributes in the data, ordered by their index.
+	 * Only estimated if attributes in the data are missing a configuration, null otherwise.
+	 */
+	@Convert(converter = DataConfigurationAttributeConverter.class)
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(columnDefinition = "json")
+	@Nullable
+	private DataConfiguration estimatedAttributes = null;
+
+	/**
+	 * Confidences between 0 and 1 of the {@link #estimatedAttributes}, ordered by the index of the attribute.
+	 * Null if no estimation is available.
+	 */
+	@Type(JsonType.class)
+	@Column(columnDefinition = "json")
+	@Nullable
+	private List<Float> estimatedConfidences = null;
+
+	/**
 	 * Returns the ignored attributes, an empty list if the column has not been initialized yet.
 	 *
 	 * @return The indices of the ignored attributes.

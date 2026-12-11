@@ -8,7 +8,7 @@ import { Steps } from "@core/enums/steps";
 import { LockedInformation, StateManagementService } from "@core/services/state-management.service";
 import { FileService } from "@features/data-upload/services/file.service";
 import { Delimiter, LineEnding, QuoteChar } from "@shared/model/csv-file-configuration";
-import { DataConfigurationEstimation } from "@shared/model/data-configuration";
+import { ImportConfiguration } from "@shared/model/attribute-import-overview";
 import {
     DataSourceConfiguration,
     DataSourceType,
@@ -27,7 +27,6 @@ import { Status } from "@shared/model/status";
 import { AppConfig, AppConfigService } from "@shared/services/app-config.service";
 import { ConfigurationService } from "@shared/services/configuration.service";
 import { DataConfigurationService } from "@shared/services/data-configuration.service";
-import { DataService } from "@shared/services/data.service";
 import { ErrorHandlingService } from "@shared/services/error-handling.service";
 import { LoadingService } from "@shared/services/loading.service";
 import { StatusService } from "@shared/services/status.service";
@@ -146,7 +145,6 @@ export class UploadFileComponent implements OnInit, OnDestroy {
     constructor(
         private readonly appConfigService: AppConfigService,
         private statusService: StatusService,
-        private dataService: DataService,
         public dataConfigurationService: DataConfigurationService,
         private router: Router,
         protected fileService: FileService,
@@ -523,9 +521,11 @@ export class UploadFileComponent implements OnInit, OnDestroy {
             next: () => {
                 this.fileService.invalidateCache();
                 if (this.configurationFile == null) {
-                    // Estimate data configuration based on the data set
-                    this.dataService.estimateData().subscribe({
-                        next: (d) => this.handleUpload(d),
+                    // Estimate the configuration of all attributes on the server
+                    const importConfiguration = new ImportConfiguration();
+                    importConfiguration.handleDataOnly = "ESTIMATE_CONFIG";
+                    this.dataConfigurationService.storeImportConfiguration(importConfiguration).subscribe({
+                        next: () => this.navigateToNextStep(),
                         error: (e) => this.handleError(e, "Failed to estimate the data configuration"),
                     });
                 } else {
@@ -616,18 +616,6 @@ export class UploadFileComponent implements OnInit, OnDestroy {
         }
 
         this.loadingEstimation = false;
-    }
-
-    /**
-     * Sets the result of the estimation in the service and navigates to the data configuration.
-     * @param estimation The estimation result.
-     * @private
-     */
-    private handleUpload(estimation: DataConfigurationEstimation): void {
-        // The estimation is stored on the server
-        this.dataConfigurationService.reset();
-        this.dataConfigurationService.confidence = estimation.confidences;
-        this.navigateToNextStep();
     }
 
     private navigateToNextStep() {

@@ -2,6 +2,7 @@ package de.kiaim.cinnamon.test.platform;
 
 import de.kiaim.cinnamon.model.configuration.data.attributes.DataConfiguration;
 import de.kiaim.cinnamon.model.enumeration.DataSourceType;
+import de.kiaim.cinnamon.model.enumeration.HandleDataOnlyStrategy;
 import de.kiaim.cinnamon.platform.config.SerializationConfig;
 import de.kiaim.cinnamon.model.dto.ErrorResponse;
 import de.kiaim.cinnamon.model.configuration.data.file.FileConfiguration;
@@ -13,8 +14,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.ResultMatcher;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -106,10 +109,8 @@ public class ControllerTest extends DatabaseTest {
 	private Long postData(final boolean withErrors, final boolean alternative) throws Exception {
 		postFile(withErrors, alternative);
 
-		final DataConfiguration configuration = DataConfigurationTestHelper.generateDataConfiguration(alternative);
-		String result = mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data")
-				                                .param("configuration",
-				                                       objectMapper.writeValueAsString(configuration)))
+		putImportConfiguration(DataConfigurationTestHelper.generateDataConfiguration(alternative));
+		String result = mockMvc.perform(post("/api/project/" + testProject.getExternalId() + "/data"))
 		                       .andExpect(status().isOk())
 		                       .andReturn().getResponse().getContentAsString();
 
@@ -119,11 +120,14 @@ public class ControllerTest extends DatabaseTest {
 	protected void postData(final boolean withErrors, final String user, final UUID projectId) throws Exception {
 		postFile(withErrors, user, projectId);
 
-		final DataConfiguration configuration = DataConfigurationTestHelper.generateDataConfiguration();
-		String result = mockMvc.perform(multipart("/api/project/" + projectId + "/data")
-				                                .with(httpBasic(user, "changeme"))
-				                                .param("configuration",
-				                                       objectMapper.writeValueAsString(configuration)))
+		mockMvc.perform(put("/api/project/" + projectId + "/data/configuration/import")
+				                .with(httpBasic(user, "changeme"))
+				                .contentType(MediaType.APPLICATION_JSON)
+				                .content(importConfigurationJson(DataConfigurationTestHelper.generateDataConfiguration(),
+				                                                 HandleDataOnlyStrategy.ERROR)))
+		       .andExpect(status().isOk());
+		String result = mockMvc.perform(post("/api/project/" + projectId + "/data")
+				                                .with(httpBasic(user, "changeme")))
 		                       .andExpect(status().isOk())
 		                       .andReturn().getResponse().getContentAsString();
 
@@ -199,9 +203,33 @@ public class ControllerTest extends DatabaseTest {
 		       .andExpect(content().json("{name: 'file.json', type: 'FHIR_BUNDLE', fhirResourceTypes: ['Patient', 'Observation'], numberOfAttributes: 14}"));
 	}
 
+	/**
+	 * Stores an import configuration without attributes that estimates the configuration of all attributes.
+	 */
 	protected void estimateDataConfiguration() throws Exception {
-		mockMvc.perform(get("/api/project/" + testProject.getExternalId() + "/data/estimation"))
-		       .andExpect(status().isOk());
+		putImportConfiguration(new DataConfiguration(), HandleDataOnlyStrategy.ESTIMATE_CONFIG)
+				.andExpect(status().isOk());
+	}
+
+	/**
+	 * Stores an import configuration with the given attributes, matching by name and requiring all attributes.
+	 */
+	protected void putImportConfiguration(final DataConfiguration attributes) throws Exception {
+		putImportConfiguration(attributes, HandleDataOnlyStrategy.ERROR).andExpect(status().isOk());
+	}
+
+	protected ResultActions putImportConfiguration(final DataConfiguration attributes,
+	                                               final HandleDataOnlyStrategy handleDataOnly) throws Exception {
+		return mockMvc.perform(put("/api/project/" + testProject.getExternalId() + "/data/configuration/import")
+				                       .contentType(MediaType.APPLICATION_JSON)
+				                       .content(importConfigurationJson(attributes, handleDataOnly)));
+	}
+
+	private String importConfigurationJson(final DataConfiguration attributes,
+	                                       final HandleDataOnlyStrategy handleDataOnly) {
+		return "{\"attributeMatching\": \"NAME\", \"handleConfigOnly\": \"ERROR\", \"handleDataOnly\": \"" +
+		       handleDataOnly.name() + "\", \"attributes\": " +
+		       objectMapper.writeValueAsString(attributes.getConfigurations()) + "}";
 	}
 
 	protected void createHoldOut(final float holdOutPercentage) throws Exception {
@@ -211,10 +239,8 @@ public class ControllerTest extends DatabaseTest {
 	}
 
 	protected void storeData() throws Exception {
-		final DataConfiguration configuration = DataConfigurationTestHelper.generateDataConfiguration();
-		mockMvc.perform(multipart("/api/project/" + testProject.getExternalId() + "/data")
-				                .param("configuration",
-				                       objectMapper.writeValueAsString(configuration)))
+		putImportConfiguration(DataConfigurationTestHelper.generateDataConfiguration());
+		mockMvc.perform(post("/api/project/" + testProject.getExternalId() + "/data"))
 		       .andExpect(status().isOk());
 	}
 

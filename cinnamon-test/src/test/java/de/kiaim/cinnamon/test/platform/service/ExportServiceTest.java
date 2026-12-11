@@ -1,5 +1,6 @@
 package de.kiaim.cinnamon.test.platform.service;
 
+import de.kiaim.cinnamon.model.configuration.data.ImportConfigurationDTO;
 import de.kiaim.cinnamon.model.configuration.data.attributes.DataConfiguration;
 import de.kiaim.cinnamon.model.enumeration.DataSourceType;
 import de.kiaim.cinnamon.platform.exception.*;
@@ -86,7 +87,9 @@ public class ExportServiceTest extends DatabaseTest {
 		assertDoesNotThrow(() -> databaseService.storeDataSourceConfiguration(project, dataSourceConfiguration));
 		assertDoesNotThrow(() -> databaseService.storeFileConfiguration(project, fileConfiguration));
 		assertDoesNotThrow(() -> databaseService.storeFile(project, file));
-		assertDoesNotThrow(() -> databaseService.storeOriginalDataConfiguration(configuration, project));
+		final ImportConfigurationDTO importConfiguration = new ImportConfigurationDTO();
+		importConfiguration.setAttributes(configuration.getConfigurations());
+		assertDoesNotThrow(() -> databaseService.storeImportConfiguration(project, importConfiguration));
 		assertDoesNotThrow(() -> databaseService.storeOriginalDataset(project));
 		assertDoesNotThrow(
 				() -> databaseService.storeConfiguration("anonymization", anonymizationConfiguration, project));

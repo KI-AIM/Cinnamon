@@ -1,9 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { ProjectService } from "@shared/services/project.service";
-import { map, Observable, switchMap } from 'rxjs';
-import { DataConfiguration, DataConfigurationEstimation } from '../model/data-configuration';
-import { instanceToPlain, plainToInstance } from 'class-transformer';
+import { Observable, switchMap } from 'rxjs';
 import { environments } from "src/environments/environment";
 
 @Injectable({
@@ -17,20 +15,12 @@ export class DataService {
     ) {
     }
 
-    public estimateData(): Observable<DataConfigurationEstimation> {
-        return this.projectService.projectIdRequiredOnce$.pipe(
-            switchMap(projectId => this.postEstimateDataAction(projectId)),
-        );
-    }
-
     /**
-     * Stores the original dataset.
-     * @param config Configuration of all attributes in the data, replaces the stored attribute matching.
-     *               If null, the stored attribute matching including ignored attributes is used.
+     * Stores the original dataset using the stored attribute matching.
      */
-    public storeData(config: DataConfiguration | null = null): Observable<number> {
+    public storeData(): Observable<number> {
         return this.projectService.projectIdRequiredOnce$.pipe(
-            switchMap(projectId => this.postData(projectId, config)),
+            switchMap(projectId => this.httpClient.post<number>(this.baseUrl(projectId), {})),
         );
     }
 
@@ -55,22 +45,6 @@ export class DataService {
 
     private baseUrl(projectId: string): string {
         return `${environments.apiUrl}/api/project/${projectId}/data`;
-    }
-
-    private postEstimateDataAction(projectId: string) {
-        return this.httpClient.get<DataConfigurationEstimation>(this.baseUrl(projectId) + "/estimation").pipe(
-            map(estimation => {
-                return plainToInstance(DataConfigurationEstimation, estimation);
-            }),
-        );
-    }
-
-    private postData(projectId: string, config: DataConfiguration | null) {
-        const formData = new FormData();
-        if (config !== null) {
-            formData.append("configuration", JSON.stringify(instanceToPlain(config)));
-        }
-        return this.httpClient.post<number>(this.baseUrl(projectId), formData);
     }
 
     private postCreateHoldOutSplitAction(projectId: string, holdOutPercentage: number) {

@@ -7,14 +7,14 @@ import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Attribute that is only present in the data and is missing a configuration.
+ * Attribute present in the data.
  *
  * @author Daniel Preciado-Marquez
  */
-@Schema(description = "Attribute that is only present in the data and is missing a configuration.")
+@Schema(description = "Attribute present in the data.")
 @AllArgsConstructor
 @Getter
-public class MissingAttribute {
+public class DataAttribute {
 
 	/**
 	 * The index of the attribute in the data.
@@ -30,17 +30,17 @@ public class MissingAttribute {
 
 	/**
 	 * Estimated configuration for the attribute.
-	 * Null if the estimation was not possible.
+	 * Null if no estimation is available, e.g., because all attributes are configured.
 	 */
-	@Schema(description = "Estimated configuration for the attribute. Null if the estimation was not possible.")
+	@Schema(description = "Estimated configuration for the attribute. Null if no estimation is available.")
 	@Nullable
-	private final ColumnConfiguration suggestedConfiguration;
+	private final ColumnConfiguration estimatedConfiguration;
 
 	/**
 	 * Confidence of the estimation between 0 and 1.
-	 * Null if the estimation was not possible.
+	 * Null if no estimation is available.
 	 */
-	@Schema(description = "Confidence of the estimation between 0 and 1. Null if the estimation was not possible.")
+	@Schema(description = "Confidence of the estimation between 0 and 1. Null if no estimation is available.")
 	@Nullable
 	private final Float confidence;
 }

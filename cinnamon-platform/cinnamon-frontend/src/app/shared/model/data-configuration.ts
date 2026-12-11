@@ -12,13 +12,6 @@ export class DataConfiguration {
 
 }
 
-export class DataConfigurationEstimation {
-    @Type(() => DataConfiguration)
-    dataConfiguration: DataConfiguration;
-
-    confidences: number[];
-}
-
 export function hasTextColumns(dataConfiguration: DataConfiguration): boolean {
     return dataConfiguration.configurations.some(configuration => configuration.type === DataType.TEXT);
 }

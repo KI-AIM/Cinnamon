@@ -1,5 +1,7 @@
 package de.kiaim.cinnamon.model.configuration.data;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import de.kiaim.cinnamon.model.configuration.ConfigurationDTO;
 import de.kiaim.cinnamon.model.configuration.ConfigurationFile;
 import de.kiaim.cinnamon.model.configuration.data.attributes.ColumnConfiguration;
@@ -24,6 +26,7 @@ import java.util.List;
  * @author Daniel Preciado-Marquez
  */
 @Schema(description = "Class defining the configuration for the import process.")
+@JsonPropertyOrder({"attributeMatching", "handleConfigOnly", "handleDataOnly", "attributes"})
 @Getter @Setter
 public class ImportConfigurationDTO implements ConfigurationDTO {
 
@@ -65,6 +68,7 @@ public class ImportConfigurationDTO implements ConfigurationDTO {
 	/**
 	 * {@inheritDoc}
 	 */
+	@JsonIgnore
 	@Override
 	public String getKey() {
 		return ConfigurationFile.IMPORT_CONFIGURATION_KEY;

@@ -2,6 +2,7 @@ package de.kiaim.cinnamon.platform.controller;
 
 import de.kiaim.cinnamon.model.configuration.data.DataSourceConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.DatasetConfiguration;
+import de.kiaim.cinnamon.model.configuration.data.ImportConfigurationDTO;
 import de.kiaim.cinnamon.model.configuration.data.attributes.DataConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.file.FileConfiguration;
 import de.kiaim.cinnamon.model.dto.ErrorResponse;
@@ -21,7 +22,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.jspecify.annotations.Nullable;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -31,7 +31,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Objects;
 
 
 @RestController
@@ -300,62 +299,32 @@ public class DataController {
 		return databaseService.storeAttributeMatching(projectEntity, request);
 	}
 
-	@Operation(summary = "Estimates the data configuration of a given data set.",
-	           description = "Estimates the data configuration of a given data set.")
+	@Operation(summary = "Replaces the import configuration.",
+	           description = "Stores the import configuration and matches its attributes against the data. " +
+	                         "Attributes without configuration are handled according to the configuration, " +
+	                         "e.g. estimated if handleDataOnly is ESTIMATE_CONFIG. " +
+	                         "The configuration is not validated, so it can be fixed in the following step.")
 	@ApiResponses(value = {
 			@ApiResponse(responseCode = "200",
-			             description = "Successfully estimated the data configuration. Returns the estimated data configuration.",
-			             content = {@Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-			                                 schema = @Schema(implementation = DataConfigurationEstimation.class)),
-			                        @Content(mediaType = MediaType.APPLICATION_YAML_VALUE,
-			                                 schema = @Schema(implementation = DataConfigurationEstimation.class))}),
+			             description = "Successfully stored the configuration. Returns the new attribute matching overview.",
+			             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+			                                schema = @Schema(implementation = AttributeImportOverview.class))),
 			@ApiResponse(responseCode = "400",
-			             description = "The data set has already been confirmed.",
+			             description = "The dataset is already stored.",
 			             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-			                                 schema = @Schema(implementation = ErrorResponse.class))),
-			@ApiResponse(responseCode = "500",
-			             description = "An internal error occurred.",
-			             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-			                                 schema = @Schema(implementation = ErrorResponse.class))),
+			                                schema = @Schema(implementation = ErrorResponse.class))),
 	})
-	@Transactional
-	@GetMapping(value = "/estimation",
-	             produces = {MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_YAML_VALUE})
-	public ResponseEntity<Object> estimateDatatypes(
+	@PutMapping(value = "/configuration/import",
+	            consumes = MediaType.APPLICATION_JSON_VALUE,
+	            produces = MediaType.APPLICATION_JSON_VALUE)
+	public AttributeImportOverview storeImportConfiguration(
 			@PathVariable final String projectId,
-			@AuthenticationPrincipal UserEntity user
+			@RequestBody final ImportConfigurationDTO importConfiguration,
+			@AuthenticationPrincipal final UserEntity requestUser
 	) throws ApiException {
-		return handleRequest(projectId, RequestType.ESTIMATE, null, null, user);
-	}
-
-	@Operation(summary = "Stores or updates the given configuration.",
-	           description = "Stores or updates the given configuration. The configuration can be a JSON or YAML string.")
-	@ApiResponses(value = {
-			@ApiResponse(responseCode = "200",
-			             description = "Successfully stored the configuration. Returns the id of the data set.",
-			             content = {@Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-			                                 schema = @Schema(implementation = Long.class)),
-			                        @Content(mediaType = MediaType.APPLICATION_YAML_VALUE,
-			                                 schema = @Schema(implementation = Long.class))}),
-			@ApiResponse(responseCode = "400",
-			             description = "The file is not supported or could not be read. The configuration is not valid. The data has already been confirmed.",
-			             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-			                                 schema = @Schema(implementation = ErrorResponse.class))),
-			@ApiResponse(responseCode = "500",
-			             description = "An internal error occurred.",
-			             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-			                                 schema = @Schema(implementation = ErrorResponse.class))),
-	})
-	@PostMapping(value = "/configuration",
-	             consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
-	             produces = {MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_YAML_VALUE})
-	public ResponseEntity<Object> storeConfig(
-			@PathVariable final String projectId,
-			// The configuration is not validated by design, to allow uploading invalid configurations and fix them in the UI in the following step
-			final StoreDataConfigurationRequest request,
-			@AuthenticationPrincipal UserEntity user
-	) throws ApiException {
-		return handleRequest(projectId, RequestType.STORE_CONFIG, request.getConfiguration(), null, user);
+		final ProjectEntity projectEntity = getProject(projectId, requestUser);
+		databaseService.storeImportConfiguration(projectEntity, importConfiguration);
+		return databaseService.getAttributeImportOverview(projectEntity);
 	}
 
 	@Operation(summary = "Stores the given data into the internal database for further processing.",
@@ -378,14 +347,15 @@ public class DataController {
 	})
 	@Transactional
 	@PostMapping(value = "",
-	             consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+	             consumes = MediaType.ALL_VALUE,
 	             produces = {MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_YAML_VALUE})
-	public ResponseEntity<Object> storeData(
+	public Long storeData(
 			@PathVariable final String projectId,
-			@Valid final StoreDataRequest request,
 			@AuthenticationPrincipal UserEntity user
 	) throws ApiException {
-		return handleRequest(projectId, RequestType.STORE_DATE_SET, request.getConfiguration(), null, user);
+		final ProjectEntity projectEntity = getProject(projectId, user);
+		databaseService.deleteOriginalDataset(projectEntity);
+		return databaseService.storeOriginalDataset(projectEntity);
 	}
 
 	@Operation(summary = "Confirms that the current dataset should be used.",
@@ -410,7 +380,8 @@ public class DataController {
 			@PathVariable final String projectId,
 			@AuthenticationPrincipal UserEntity user
 	) throws ApiException {
-		return handleRequest(projectId, RequestType.CONFIRM_DATE_SET, null, null, user);
+		databaseService.confirmDataSet(getProject(projectId, user));
+		return new ResponseEntity<>(HttpStatus.OK);
 	}
 
 	@Operation(summary = "Returns the configuration of the data set.",
@@ -438,7 +409,8 @@ public class DataController {
 			@ParameterObject @Valid final DataSetSource dataSetSource,
 			@AuthenticationPrincipal final UserEntity user
 	) throws ApiException {
-		return handleRequest(projectId, RequestType.LOAD_CONFIG, null, dataSetSource, user);
+		return new ResponseEntity<>(databaseService.exportDataConfiguration(getProject(projectId, user), dataSetSource),
+		                            HttpStatus.OK);
 	}
 
 	@Operation(summary = "Returns general information the data set.",
@@ -466,7 +438,8 @@ public class DataController {
 			@ParameterObject @Valid final DataSetSource dataSetSource,
 			@AuthenticationPrincipal final UserEntity user
 	) throws ApiException {
-		return handleRequest(projectId, RequestType.INFO, null, dataSetSource, user);
+		return new ResponseEntity<>(databaseService.getInfo(getProject(projectId, user), dataSetSource),
+		                            HttpStatus.OK);
 	}
 
 	@Operation(summary = "Creates a hold-out split.",
@@ -584,82 +557,16 @@ public class DataController {
 	}
 
 	/**
-	 * Handles a request of the given type.
-	 * For each RequestType, different attributes must not be null:
-	 * <ul>
-	 *     <li>{@link RequestType#ESTIMATE}: </li>
-	 *     <li>{@link RequestType#INFO}: requestUser, stepName</li>
-	 *     <li>{@link RequestType#LOAD_CONFIG}: requestUser, stepName</li>
-	 *     <li>{@link RequestType#STORE_CONFIG}: configuration, requestUser</li>
-	 *     <li>{@link RequestType#STORE_DATE_SET}: configuration, user</li>
-	 * </ul>
+	 * Returns the project with the given id of the given user.
 	 *
-	 * @param projectId       ID of the project.
-	 * @param requestType     Type of the request.
-	 * @param configuration   Configuration describing the source data.
-	 * @param dataSetSource   Source of the data set.
-	 * @param requestUser     User of the request.
-	 * @return Response entity containing the response based on the request type or an error description.
+	 * @param projectId   The external id of the project.
+	 * @param requestUser The user from the request.
+	 * @return The project.
+	 * @throws ApiException If the user or the project does not exist or the user has no access.
 	 */
-	private ResponseEntity<Object> handleRequest(
-			final String projectId,
-			final RequestType requestType,
-			@Nullable final DataConfiguration configuration,
-			@Nullable final DataSetSource dataSetSource,
-			final UserEntity requestUser
-	) throws ApiException {
+	private ProjectEntity getProject(final String projectId, final UserEntity requestUser) throws ApiException {
 		final UserEntity user = userService.getUserByUsername(requestUser.getUsername());
-		final ProjectEntity projectEntity = projectService.getProject(user, projectId);
-
-		final Object result;
-		switch (requestType) {
-			case CONFIRM_DATE_SET -> {
-				databaseService.confirmDataSet(projectEntity);
-				result = null;
-			}
-			case ESTIMATE -> {
-				result = databaseService.estimateOriginalDataConfiguration(projectEntity);
-			}
-			case INFO -> {
-				result = databaseService.getInfo(projectEntity, dataSetSource);
-			}
-			case LOAD_CONFIG -> {
-				result = databaseService.exportDataConfiguration(projectEntity, dataSetSource);
-			}
-			case STORE_CONFIG -> {
-				databaseService.storeOriginalDataConfiguration(Objects.requireNonNull(configuration), projectEntity);
-				result = null;
-			}
-			case STORE_DATE_SET -> {
-				// Delete the existing dataset
-				databaseService.deleteOriginalDataset(projectEntity);
-
-				// Store configuration if given, otherwise the stored attribute matching is used
-				// It is important to validate and store the configuration,
-				// as configurations stored previously from the upload could be invalid
-				if (configuration != null) {
-					databaseService.storeOriginalDataConfiguration(configuration, projectEntity);
-				}
-
-				// Store data set
-				result = databaseService.storeOriginalDataset(projectEntity);
-			}
-			default -> {
-				throw new InternalMissingHandlingException(InternalMissingHandlingException.REQUEST_TYPE,
-				                                           "Missing handling for request type '" + requestType.name() +
-				                                           "'");
-			}
-		}
-		return new ResponseEntity<>(result, HttpStatus.OK);
-	}
-
-	private enum RequestType {
-		CONFIRM_DATE_SET,
-		ESTIMATE,
-		INFO,
-		LOAD_CONFIG,
-		STORE_CONFIG,
-		STORE_DATE_SET,
+		return projectService.getProject(user, projectId);
 	}
 
 }

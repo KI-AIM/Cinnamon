@@ -2,6 +2,7 @@ package de.kiaim.cinnamon.platform.processor;
 
 import de.kiaim.cinnamon.model.configuration.data.attributes.DataConfiguration;
 import de.kiaim.cinnamon.model.data.DataSet;
+import de.kiaim.cinnamon.model.enumeration.AttributeMatchingStrategy;
 import de.kiaim.cinnamon.platform.exception.BadDataConfigurationException;
 import de.kiaim.cinnamon.platform.exception.BadDatasetException;
 import de.kiaim.cinnamon.platform.exception.BadFileConfigurationException;
@@ -130,6 +131,27 @@ public interface DataProcessor {
      */
     DataConfigurationEstimation estimateDataConfiguration(InputStream data, FileConfigurationEntity fileConfiguration,
                                                           DatatypeEstimationAlgorithm algorithm) throws InternalIOException;
+
+	/**
+	 * Estimates the configuration of each column for matching the attributes with the given strategy.
+	 * Only differs from {@link #estimateDataConfiguration(InputStream, FileConfigurationEntity,
+	 * DatatypeEstimationAlgorithm)} for strategies grouping multiple columns into one configuration,
+	 * where the columns of a group are estimated together, so they have the same settings.
+	 *
+	 * @param data              The raw data.
+	 * @param fileConfiguration Configuration describing the format of the data.
+	 * @param algorithm         The algorithm for estimating the data types.
+	 * @param strategy          The strategy for matching the configurations against the attributes.
+	 * @return The estimation.
+	 * @throws InternalIOException If reading the data failed.
+	 */
+	default DataConfigurationEstimation estimateDataConfiguration(final InputStream data,
+	                                                              final FileConfigurationEntity fileConfiguration,
+	                                                              final DatatypeEstimationAlgorithm algorithm,
+	                                                              final AttributeMatchingStrategy strategy)
+			throws InternalIOException {
+		return estimateDataConfiguration(data, fileConfiguration, algorithm);
+	}
 
 	/**
 	 * Writes the data to the output stream.

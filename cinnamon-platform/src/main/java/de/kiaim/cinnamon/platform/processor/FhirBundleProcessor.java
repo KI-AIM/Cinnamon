@@ -6,11 +6,13 @@ import de.kiaim.cinnamon.model.configuration.data.attributes.ColumnConfiguration
 import de.kiaim.cinnamon.model.configuration.data.attributes.DataConfiguration;
 import de.kiaim.cinnamon.model.data.DataRow;
 import de.kiaim.cinnamon.model.data.DataSet;
+import de.kiaim.cinnamon.model.enumeration.AttributeMatchingStrategy;
 import de.kiaim.cinnamon.platform.config.SerializationConfig;
 import de.kiaim.cinnamon.platform.exception.BadDataConfigurationException;
 import de.kiaim.cinnamon.platform.exception.BadDatasetException;
 import de.kiaim.cinnamon.platform.exception.BadFileConfigurationException;
 import de.kiaim.cinnamon.platform.exception.InternalIOException;
+import de.kiaim.cinnamon.platform.helper.AttributeMatcher;
 import de.kiaim.cinnamon.platform.model.DataRowTransformationError;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirBundleEntry;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirFlattener;
@@ -40,8 +42,10 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -179,11 +183,24 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 		if (!fhirFileConfiguration.isConfigured()) {
 			// The resource type can be null after the estimation
 			fhirFileConfiguration.setDerivedDataConfiguration(null);
+			fhirFileConfiguration.setDerivedPathDataConfiguration(null);
 			return;
 		}
 
-		fhirFileConfiguration.setDerivedDataConfiguration(
-				deriveDataConfiguration(getTable(data, fhirFileConfiguration)));
+		storeDerivedDataConfigurations(fhirFileConfiguration, getTable(data, fhirFileConfiguration));
+	}
+
+	/**
+	 * Derives the data configurations for the given table and stores them in the file configuration,
+	 * so the file does not have to be flattened again for estimating the configuration.
+	 *
+	 * @param fileConfiguration The file configuration to store the configurations in.
+	 * @param table             The flattened FHIR resources.
+	 */
+	public void storeDerivedDataConfigurations(final FhirFileConfigurationEntity fileConfiguration,
+	                                           final FhirTable table) {
+		fileConfiguration.setDerivedDataConfiguration(deriveDataConfiguration(table));
+		fileConfiguration.setDerivedPathDataConfiguration(derivePathDataConfiguration(table));
 	}
 
 	/**
@@ -242,8 +259,23 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 			final FileConfigurationEntity fileConfiguration,
 			final DatatypeEstimationAlgorithm algorithm
 	) throws InternalIOException {
+		return estimateDataConfiguration(data, fileConfiguration, algorithm, AttributeMatchingStrategy.NAME);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * For {@link AttributeMatchingStrategy#FHIR_PATH}, the columns with the same FHIR path are derived together
+	 * and contain their path, see {@link #derivePathDataConfiguration(FhirTable)}.
+	 */
+	@Override
+	public DataConfigurationEstimation estimateDataConfiguration(
+			final InputStream data,
+			final FileConfigurationEntity fileConfiguration,
+			final DatatypeEstimationAlgorithm algorithm,
+			final AttributeMatchingStrategy strategy
+	) throws InternalIOException {
 		final var fhirFileConfiguration = (FhirBundleFileConfigurationEntity) fileConfiguration;
-		return toEstimation(getDerivedDataConfiguration(fhirFileConfiguration,
+		return toEstimation(getDerivedDataConfiguration(fhirFileConfiguration, strategy,
 		                                                () -> getTable(data, fhirFileConfiguration)));
 	}
 
@@ -260,9 +292,32 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 	public DataConfiguration getDerivedDataConfiguration(final FhirFileConfigurationEntity fileConfiguration,
 	                                                     final FhirTableSupplier tableSupplier)
 			throws InternalIOException {
-		final DataConfiguration stored = fileConfiguration.getDerivedDataConfiguration();
+		return getDerivedDataConfiguration(fileConfiguration, AttributeMatchingStrategy.NAME, tableSupplier);
+	}
+
+	/**
+	 * Returns the data configuration derived from the FHIR datatypes for matching with the given strategy.
+	 * For {@link AttributeMatchingStrategy#FHIR_PATH}, the columns with the same FHIR path are derived together,
+	 * see {@link #derivePathDataConfiguration(FhirTable)}.
+	 * Uses the configuration stored in the file configuration by {@link #analyzeFile} if available,
+	 * so the file does not have to be flattened again. Otherwise, the given table is flattened.
+	 *
+	 * @param fileConfiguration The file configuration possibly containing the derived configuration.
+	 * @param strategy          The strategy for matching the configurations against the attributes.
+	 * @param tableSupplier     Supplies the flattened table if no configuration is stored.
+	 * @return A copy of the derived data configuration, which can be modified.
+	 * @throws InternalIOException If flattening the file failed.
+	 */
+	public DataConfiguration getDerivedDataConfiguration(final FhirFileConfigurationEntity fileConfiguration,
+	                                                     final AttributeMatchingStrategy strategy,
+	                                                     final FhirTableSupplier tableSupplier)
+			throws InternalIOException {
+		final boolean byPath = strategy == AttributeMatchingStrategy.FHIR_PATH;
+		final DataConfiguration stored = byPath
+		                                 ? fileConfiguration.getDerivedPathDataConfiguration()
+		                                 : fileConfiguration.getDerivedDataConfiguration();
 		if (stored == null) {
-			return deriveDataConfiguration(tableSupplier.get());
+			return deriveDataConfiguration(tableSupplier.get(), byPath);
 		}
 
 		// Copy the stored configuration, so modifications of the caller are not persisted in the file configuration
@@ -276,7 +331,21 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 	 * @return The data configuration.
 	 */
 	public DataConfiguration deriveDataConfiguration(final FhirTable table) {
-		return estimateDataConfiguration(table, DatatypeEstimationAlgorithm.MOST_ESTIMATED).getDataConfiguration();
+		return deriveDataConfiguration(table, false);
+	}
+
+	/**
+	 * Derives the data configuration for matching the attributes by their FHIR path.
+	 * The columns with the same FHIR path, e.g. {@code Observation[0].valueQuantity.value} and
+	 * {@code Observation[1].valueQuantity.value}, are derived from the values of all of them,
+	 * so they have the same settings and form one configuration.
+	 * The columns contain their FHIR path, columns without a path are derived on their own.
+	 *
+	 * @param table The flattened FHIR resources.
+	 * @return The data configuration.
+	 */
+	public DataConfiguration derivePathDataConfiguration(final FhirTable table) {
+		return deriveDataConfiguration(table, true);
 	}
 
 	/**
@@ -303,30 +372,57 @@ public class FhirBundleProcessor extends CommonDataProcessor implements DataProc
 	 */
 	public DataConfigurationEstimation estimateDataConfiguration(final FhirTable table,
 	                                                             final DatatypeEstimationAlgorithm algorithm) {
-		final int numberColumns = table.columnNames().size();
-		final DataConfiguration dataConfiguration = new DataConfiguration();
-		final float[] confidences = new float[numberColumns];
+		return toEstimation(deriveDataConfiguration(table, false));
+	}
 
+	/**
+	 * Derives the data configuration for the given table from the FHIR datatypes of the columns.
+	 *
+	 * @param table  The flattened FHIR resources.
+	 * @param byPath Whether the columns with the same FHIR path are derived together from all their values.
+	 * @return The data configuration.
+	 */
+	private DataConfiguration deriveDataConfiguration(final FhirTable table, final boolean byPath) {
+		final int numberColumns = table.columnNames().size();
+
+		// Columns derived together, either all columns with the same FHIR path or a single column
+		final List<@Nullable String> fhirPaths = new ArrayList<>();
+		final Map<String, List<Integer>> groups = new LinkedHashMap<>();
 		for (int columnIndex = 0; columnIndex < numberColumns; columnIndex++) {
+			final String fhirPath = byPath ? AttributeMatcher.getFhirPath(table.columnNames().get(columnIndex)) : null;
+			fhirPaths.add(fhirPath);
+			final String key = fhirPath != null ? fhirPath : "\0" + columnIndex;
+			groups.computeIfAbsent(key, k -> new ArrayList<>()).add(columnIndex);
+		}
+
+		final ColumnConfiguration[] columnConfigurations = new ColumnConfiguration[numberColumns];
+		for (final List<Integer> group : groups.values()) {
 			final List<String> values = new ArrayList<>();
 			for (final List<@Nullable String> row : table.rows()) {
-				final String value = row.get(columnIndex);
-				if (value != null && !value.isEmpty()) {
-					values.add(value);
+				for (final int columnIndex : group) {
+					final String value = row.get(columnIndex);
+					if (value != null && !value.isEmpty()) {
+						values.add(value);
+					}
 				}
 			}
 
-			final ColumnConfiguration columnConfiguration =
-					FhirTypeMapper.toColumnConfiguration(table.columns().get(columnIndex), values);
-			columnConfiguration.setIndex(columnIndex);
-			columnConfiguration.setName(table.columnNames().get(columnIndex));
-			columnConfiguration.setScale(Objects.requireNonNull(columnConfiguration.getType()).getDefaultScale());
-			dataConfiguration.addColumnConfiguration(columnConfiguration);
-
-			confidences[columnIndex] = 1.0f;
+			for (final int columnIndex : group) {
+				final ColumnConfiguration columnConfiguration =
+						FhirTypeMapper.toColumnConfiguration(table.columns().get(columnIndex), values);
+				columnConfiguration.setIndex(columnIndex);
+				columnConfiguration.setName(table.columnNames().get(columnIndex));
+				columnConfiguration.setFhirPath(fhirPaths.get(columnIndex));
+				columnConfiguration.setScale(Objects.requireNonNull(columnConfiguration.getType()).getDefaultScale());
+				columnConfigurations[columnIndex] = columnConfiguration;
+			}
 		}
 
-		return new DataConfigurationEstimation(dataConfiguration, confidences);
+		final DataConfiguration dataConfiguration = new DataConfiguration();
+		for (final ColumnConfiguration columnConfiguration : columnConfigurations) {
+			dataConfiguration.addColumnConfiguration(columnConfiguration);
+		}
+		return dataConfiguration;
 	}
 
 	/**

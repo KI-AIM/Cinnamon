@@ -30,6 +30,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -179,6 +180,40 @@ class FhirPathMatchingTest extends DatabaseTest {
 		assertEquals(AttributeMatchingStrategy.NAME,
 		             getTestProject().getOriginalData().getImportConfiguration().getAttributeMatching());
 		assertEquals(VALUE_COLUMNS, names(storedImportAttributes()));
+	}
+
+	@Test
+	void estimateWithoutConfigurationByFhirPath() throws ApiException {
+		final ImportConfigurationDTO estimate = importConfiguration(List.of(), AttributeMatchingStrategy.FHIR_PATH);
+		estimate.setHandleDataOnly(HandleDataOnlyStrategy.ESTIMATE_CONFIG);
+		databaseService.storeImportConfiguration(testProject, estimate);
+
+		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
+		final List<String> attributesInData = getTestProject().getOriginalData().getFile().getAttributeNames();
+		assertNotNull(attributesInData);
+
+		// Every attribute is configured, attributes with the same FHIR path have the same settings
+		assertEquals(attributesInData.size(), overview.getMatchedAttributes().size());
+		for (final ColumnConfiguration attribute : overview.getMatchedAttributes()) {
+			assertEquals(AttributeMatcher.getFhirPath(attribute.getName()), attribute.getFhirPath());
+			for (final ColumnConfiguration other : overview.getMatchedAttributes()) {
+				if (Objects.equals(attribute.getFhirPath(), other.getFhirPath())) {
+					assertTrue(AttributeMatcher.hasSameSettings(attribute, other),
+					           attribute.getName() + " differs from " + other.getName());
+				}
+			}
+		}
+	}
+
+	@Test
+	void estimateWithoutConfigurationByName() throws ApiException {
+		final ImportConfigurationDTO estimate = importConfiguration(List.of(), AttributeMatchingStrategy.NAME);
+		estimate.setHandleDataOnly(HandleDataOnlyStrategy.ESTIMATE_CONFIG);
+		databaseService.storeImportConfiguration(testProject, estimate);
+
+		final AttributeImportOverview overview = databaseService.getAttributeImportOverview(getTestProject());
+		assertFalse(overview.getMatchedAttributes().isEmpty());
+		assertTrue(overview.getMatchedAttributes().stream().allMatch(a -> a.getFhirPath() == null));
 	}
 
 	private void assertErrorCode(final String expected, final BadDataConfigurationException exception) {

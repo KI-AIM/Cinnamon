@@ -15,5 +15,6 @@ import org.mapstruct.MappingConstants;
 public interface FhirBundleFileConfigurationMapper {
 	FhirBundleFileConfiguration toDto(FhirBundleFileConfigurationEntity entity);
 	@Mapping(target = "derivedDataConfiguration", ignore = true)
+	@Mapping(target = "derivedPathDataConfiguration", ignore = true)
 	FhirBundleFileConfigurationEntity toEntity(FhirBundleFileConfiguration configuration);
 }

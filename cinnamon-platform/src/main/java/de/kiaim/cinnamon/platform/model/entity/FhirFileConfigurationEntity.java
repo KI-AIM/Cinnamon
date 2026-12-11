@@ -33,4 +33,17 @@ public abstract class FhirFileConfigurationEntity extends FileConfigurationEntit
 	@Column(columnDefinition = "json")
 	@Nullable
 	private DataConfiguration derivedDataConfiguration = null;
+
+	/**
+	 * The data configuration derived for matching the attributes by their FHIR path,
+	 * see {@link de.kiaim.cinnamon.model.enumeration.AttributeMatchingStrategy#FHIR_PATH}.
+	 * Like {@link #derivedDataConfiguration}, but each column is derived from the values of all columns with the same
+	 * FHIR path, so these columns have the same settings and form one configuration. The columns contain their path.
+	 * Null if it has not been derived yet.
+	 */
+	@Convert(converter = DataConfigurationAttributeConverter.class)
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(columnDefinition = "json")
+	@Nullable
+	private DataConfiguration derivedPathDataConfiguration = null;
 }

@@ -67,5 +67,6 @@ public abstract class FileConfigurationMapper {
 	protected abstract XlsxFileConfigurationEntity toEntity(XlsxFileConfiguration configuration);
 
 	@Mapping(target = "derivedDataConfiguration", ignore = true)
+	@Mapping(target = "derivedPathDataConfiguration", ignore = true)
 	protected abstract FhirBundleFileConfigurationEntity toEntity(FhirBundleFileConfiguration configuration);
 }

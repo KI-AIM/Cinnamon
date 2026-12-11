@@ -414,6 +414,27 @@
                 @if (!hasFhirJoinedResources) {
                     <div class="cinnamon-error">Select at least one resource type to join.</div>
                 }
+
+                <div class="config-input-row mt-3">
+                    <div class="config-input-row-label">
+                        Select how the estimated configurations are matched to the columns:
+                    </div>
+                    <mat-form-field class="config-input-row-field">
+                        <mat-label>Match configurations by</mat-label>
+                        <mat-select id="estimationMatching" [disabled]="pageData.locked.isLocked"
+                                    [value]="estimationMatching"
+                                    (selectionChange)="selectedEstimationMatching = $event.value">
+                            @for (option of estimationMatchingOptions; track option.value) {
+                                <mat-option [value]="option.value">{{ option.label }}</mat-option>
+                            }
+                        </mat-select>
+                        <mat-hint>Only used if no configuration file is uploaded</mat-hint>
+                    </mat-form-field>
+
+                    <div class="config-input-row-info">
+                        <mat-icon class="icon-enabled" (click)="estimationMatchingInfo.handleClick($event)">info</mat-icon>
+                    </div>
+                </div>
             } @else {
                 <div class="config-input-row">
                     <div class="config-input-row-label">
@@ -581,6 +602,45 @@
                 To anonymize patients together with their resources, use one row per patient instead.
             </p>
         </info-explanation>
+    </app-information-dialog>
+
+    <app-information-dialog #estimationMatchingInfo title="Match configurations by">
+        <info-explanation>
+            <p>
+                If no configuration file is uploaded, a configuration is estimated for each column.
+                This setting defines how these configurations are matched to the columns.
+                It is ignored if a configuration file is uploaded, as the file defines its own matching.
+                You can still change it when configuring the attributes.
+            </p>
+        </info-explanation>
+        <info-options>
+            <table class="table">
+                <thead>
+                <tr>
+                    <th>Matching</th>
+                    <th>Description</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr>
+                    <td [class.current-type]="estimationMatching === 'NAME'">Name</td>
+                    <td>
+                        Each column gets its own configuration, e.g. <i>Observation[0].status</i> and
+                        <i>Observation[1].status</i> can be configured differently.
+                    </td>
+                </tr>
+                <tr>
+                    <td [class.current-type]="estimationMatching === 'FHIR_PATH'">FHIR path</td>
+                    <td>
+                        All columns with the same FHIR path share one configuration, e.g. <i>Observation.status</i>
+                        configures <i>Observation[0].status</i> and <i>Observation[1].status</i>.
+                        The configuration is estimated from the values of all these columns.
+                        This is the default if a resource type is joined more than once per patient.
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </info-options>
     </app-information-dialog>
 
     <app-information-dialog #fhirLayoutInfo title="Table Layout">

@@ -1,5 +1,6 @@
 package de.kiaim.cinnamon.test.platform.processor;
 
+import de.kiaim.cinnamon.model.configuration.data.attributes.ColumnConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.attributes.DataConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.attributes.RangeConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.attributes.StringPatternConfiguration;
@@ -8,9 +9,12 @@ import de.kiaim.cinnamon.model.configuration.data.file.FhirWideConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.file.FileType;
 import de.kiaim.cinnamon.model.data.Data;
 import de.kiaim.cinnamon.model.data.DataSet;
+import de.kiaim.cinnamon.model.enumeration.AttributeMatchingStrategy;
 import de.kiaim.cinnamon.model.enumeration.DataType;
 import de.kiaim.cinnamon.model.enumeration.TransformationErrorType;
 import de.kiaim.cinnamon.platform.exception.BadFileConfigurationException;
+import de.kiaim.cinnamon.platform.helper.AttributeMatcher;
+import de.kiaim.cinnamon.platform.helper.fhir.FhirColumn;
 import de.kiaim.cinnamon.platform.helper.fhir.FhirTable;
 import de.kiaim.cinnamon.platform.model.entity.FhirBundleFileConfigurationEntity;
 import de.kiaim.cinnamon.platform.model.entity.FileCompatibilityEntity;
@@ -182,6 +186,61 @@ public class FhirBundleProcessorTest extends ContextRequiredTest {
 		assertEquals(DataType.DATE, dataConfiguration.getColumnConfigurationByColumnName("Patient.birthDate").getType());
 		// The narrative is free text
 		assertEquals(DataType.TEXT, dataConfiguration.getColumnConfigurationByColumnName("Patient.text.div").getType());
+	}
+
+	@Test
+	public void derivePathDataConfigurationUsesAllValuesOfThePath() {
+		var table = new FhirTable(
+				List.of(new FhirColumn("Patient.birthDate", "date"),
+				        new FhirColumn("Observation[0].effectiveDate", "date"),
+				        new FhirColumn("Observation[1].effectiveDate", "date")),
+				List.of(Arrays.asList("2000-01-01", "2024-01-01", null),
+				        Arrays.asList("2001-02", "2024-02-01", "2024-03-01")));
+
+		// Derived on their own, the second observation is missing for the first patient, but has a full date
+		var byColumn = fhirBundleProcessor.deriveDataConfiguration(table).getConfigurations();
+		assertEquals(DataType.STRING, byColumn.get(0).getType());
+		assertEquals(DataType.DATE, byColumn.get(1).getType());
+		assertEquals(DataType.DATE, byColumn.get(2).getType());
+		assertTrue(byColumn.stream().allMatch(column -> column.getFhirPath() == null));
+
+		var byPath = fhirBundleProcessor.derivePathDataConfiguration(new FhirTable(
+				table.columns(),
+				List.of(Arrays.asList("2000-01-01", "2024-01-01", null),
+				        Arrays.asList("2001-02", "2024-02-01", "2024-03"))
+		)).getConfigurations();
+		assertEquals(List.of("Patient.birthDate", "Observation[0].effectiveDate", "Observation[1].effectiveDate"),
+		             byPath.stream().map(ColumnConfiguration::getName).toList());
+		assertEquals(Arrays.asList(0, 1, 2), byPath.stream().map(ColumnConfiguration::getIndex).toList());
+		assertEquals(List.of("Patient.birthDate", "Observation.effectiveDate", "Observation.effectiveDate"),
+		             byPath.stream().map(ColumnConfiguration::getFhirPath).toList());
+		// A partial date in the second observation affects both columns of the path
+		assertEquals(DataType.STRING, byPath.get(1).getType());
+		assertTrue(AttributeMatcher.hasSameSettings(byPath.get(1), byPath.get(2)));
+	}
+
+	@Test
+	public void analyzeFileStoresDerivedPathDataConfiguration() throws IOException {
+		var bundle = ResourceHelper.loadFhirBundleWideAsString();
+		var fileConfiguration = new FhirBundleFileConfigurationEntity(new FhirBundleFileConfiguration(
+				new FhirWideConfiguration(new ArrayList<>(List.of(
+						new FhirJoinedResource("Observation", 2, "effectiveDateTime"))))));
+
+		assertDoesNotThrow(() -> fhirBundleProcessor.analyzeFile(new ByteArrayInputStream(bundle.getBytes()),
+		                                                         fileConfiguration));
+		var stored = fileConfiguration.getDerivedPathDataConfiguration();
+		assertNotNull(stored);
+		assertNotNull(fileConfiguration.getDerivedDataConfiguration());
+		assertEquals(fileConfiguration.getDerivedDataConfiguration().getColumnNames(), stored.getColumnNames());
+
+		// The stored configuration is used, so the file is not read again
+		var unreadable = new ByteArrayInputStream("not a bundle".getBytes());
+		var estimation = assertDoesNotThrow(() -> fhirBundleProcessor.estimateDataConfiguration(
+				unreadable, fileConfiguration, DatatypeEstimationAlgorithm.MOST_ESTIMATED,
+				AttributeMatchingStrategy.FHIR_PATH));
+		assertEquals(stored.getColumnNames(), estimation.getDataConfiguration().getColumnNames());
+		assertTrue(estimation.getDataConfiguration().getConfigurations().stream()
+		                     .allMatch(column -> column.getFhirPath() != null));
 	}
 
 	@Test

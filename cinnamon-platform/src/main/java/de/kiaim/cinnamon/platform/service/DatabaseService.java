@@ -822,7 +822,8 @@ public class DatabaseService {
 			if (estimation[0] == null) {
 				estimation[0] = dataProcessorService.getDataProcessor(fileConfiguration.getFileType())
 				                                    .estimateDataConfiguration(file.getLobStream(), fileConfiguration,
-				                                                               DatatypeEstimationAlgorithm.MOST_ESTIMATED);
+				                                                               DatatypeEstimationAlgorithm.MOST_ESTIMATED,
+				                                                               importConfiguration.getAttributeMatching());
 			}
 			return estimation[0].getDataConfiguration();
 		};

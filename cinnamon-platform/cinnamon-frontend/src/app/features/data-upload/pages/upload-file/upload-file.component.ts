@@ -8,7 +8,7 @@ import { Steps } from "@core/enums/steps";
 import { LockedInformation, StateManagementService } from "@core/services/state-management.service";
 import { FileService } from "@features/data-upload/services/file.service";
 import { Delimiter, LineEnding, QuoteChar } from "@shared/model/csv-file-configuration";
-import { ImportConfiguration } from "@shared/model/attribute-import-overview";
+import { AttributeMatchingStrategy, ImportConfiguration } from "@shared/model/attribute-import-overview";
 import {
     DataSourceConfiguration,
     DataSourceType,
@@ -71,6 +71,28 @@ interface FhirSortPathOption {
     count: number;
 }
 
+/**
+ * Returns the strategy for matching the configurations estimated if no configuration file is uploaded.
+ * Only FHIR bundles in the wide layout can be matched by FHIR path,
+ * which is the default if a resource type is joined more than once per patient.
+ * @param fileConfiguration The configuration of the uploaded file.
+ * @param selected The strategy selected by the user, null for the default.
+ */
+export function getEstimationMatching(
+    fileConfiguration: FileConfiguration,
+    selected: AttributeMatchingStrategy | null,
+): AttributeMatchingStrategy {
+    const fhirConfiguration = fileConfiguration.fhirBundleFileConfiguration;
+    if (fileConfiguration.fileType !== FileType.FHIR_BUNDLE || fhirConfiguration?.layout !== FhirTableLayout.WIDE) {
+        return "NAME";
+    }
+    if (selected !== null) {
+        return selected;
+    }
+    const joinedResources = fhirConfiguration.wideConfiguration?.joinedResources ?? [];
+    return joinedResources.some(joined => joined.maxCount > 1) ? "FHIR_PATH" : "NAME";
+}
+
 @Component({
     selector: "app-upload-file",
     templateUrl: "./upload-file.component.html",
@@ -98,6 +120,15 @@ export class UploadFileComponent implements OnInit, OnDestroy {
     protected fhirSortPaths: Record<string, Record<string, number>> = {};
     protected fhirJoinOptions: FhirJoinOption[] = [];
     protected loadingEstimation: boolean = false;
+    /**
+     * Strategy for matching the estimated configurations selected by the user, null for the default.
+     * Only used if no configuration file is uploaded, see {@link estimationMatching}.
+     */
+    protected selectedEstimationMatching: AttributeMatchingStrategy | null = null;
+    protected readonly estimationMatchingOptions: { value: AttributeMatchingStrategy, label: string }[] = [
+        {value: "NAME", label: "Name"},
+        {value: "FHIR_PATH", label: "FHIR path"},
+    ];
 
     protected pageData$: Observable<{
         appConfig: AppConfig;
@@ -199,6 +230,14 @@ export class UploadFileComponent implements OnInit, OnDestroy {
      */
     protected get isFhirWideLayoutAvailable(): boolean {
         return this.fhirResourceTypes.includes(FHIR_ANCHOR_RESOURCE_TYPE) && this.fhirJoinOptions.length > 0;
+    }
+
+    /**
+     * Strategy for matching the configurations estimated if no configuration file is uploaded.
+     * @protected
+     */
+    protected get estimationMatching(): AttributeMatchingStrategy {
+        return getEstimationMatching(this.fileConfiguration, this.selectedEstimationMatching);
     }
 
     /**
@@ -524,6 +563,7 @@ export class UploadFileComponent implements OnInit, OnDestroy {
                     // Estimate the configuration of all attributes on the server
                     const importConfiguration = new ImportConfiguration();
                     importConfiguration.handleDataOnly = "ESTIMATE_CONFIG";
+                    importConfiguration.attributeMatching = this.estimationMatching;
                     this.dataConfigurationService.storeImportConfiguration(importConfiguration).subscribe({
                         next: () => this.navigateToNextStep(),
                         error: (e) => this.handleError(e, "Failed to estimate the data configuration"),

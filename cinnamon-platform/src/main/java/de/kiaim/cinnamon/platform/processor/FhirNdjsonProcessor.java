@@ -7,6 +7,7 @@ import de.kiaim.cinnamon.model.configuration.data.attributes.DataConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.file.FileConfiguration;
 import de.kiaim.cinnamon.model.configuration.data.file.FileType;
 import de.kiaim.cinnamon.model.data.DataSet;
+import de.kiaim.cinnamon.model.enumeration.AttributeMatchingStrategy;
 import de.kiaim.cinnamon.platform.exception.BadDataConfigurationException;
 import de.kiaim.cinnamon.platform.exception.BadDatasetException;
 import de.kiaim.cinnamon.platform.exception.InternalIOException;
@@ -107,8 +108,8 @@ public class FhirNdjsonProcessor implements DataProcessor {
 	@Override
 	public void analyzeFile(final InputStream data, final FileConfigurationEntity fileConfiguration)
 			throws InternalIOException {
-		((FhirNdjsonFileConfigurationEntity) fileConfiguration).setDerivedDataConfiguration(
-				fhirBundleProcessor.deriveDataConfiguration(getTable(data)));
+		fhirBundleProcessor.storeDerivedDataConfigurations((FhirNdjsonFileConfigurationEntity) fileConfiguration,
+		                                                   getTable(data));
 	}
 
 	/**
@@ -135,8 +136,22 @@ public class FhirNdjsonProcessor implements DataProcessor {
 	                                                             final FileConfigurationEntity fileConfiguration,
 	                                                             final DatatypeEstimationAlgorithm algorithm
 	) throws InternalIOException {
+		return estimateDataConfiguration(data, fileConfiguration, algorithm, AttributeMatchingStrategy.NAME);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * For {@link AttributeMatchingStrategy#FHIR_PATH}, the columns with the same FHIR path are derived together,
+	 * see {@link FhirBundleProcessor#derivePathDataConfiguration}.
+	 */
+	@Override
+	public DataConfigurationEstimation estimateDataConfiguration(final InputStream data,
+	                                                             final FileConfigurationEntity fileConfiguration,
+	                                                             final DatatypeEstimationAlgorithm algorithm,
+	                                                             final AttributeMatchingStrategy strategy
+	) throws InternalIOException {
 		return fhirBundleProcessor.toEstimation(fhirBundleProcessor.getDerivedDataConfiguration(
-				(FhirNdjsonFileConfigurationEntity) fileConfiguration, () -> getTable(data)));
+				(FhirNdjsonFileConfigurationEntity) fileConfiguration, strategy, () -> getTable(data)));
 	}
 
 	@Override

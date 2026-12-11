@@ -10,8 +10,11 @@ import de.kiaim.cinnamon.model.enumeration.AttributePresence;
 import de.kiaim.cinnamon.model.enumeration.DataScale;
 import de.kiaim.cinnamon.model.enumeration.DataType;
 import de.kiaim.cinnamon.model.enumeration.HandleConfigOnlyStrategy;
+import de.kiaim.cinnamon.model.dto.ErrorDetails;
+import de.kiaim.cinnamon.platform.exception.BadDataConfigurationException;
 import de.kiaim.cinnamon.platform.exception.InternalIOException;
 import de.kiaim.cinnamon.platform.exception.InternalMissingHandlingException;
+import de.kiaim.cinnamon.platform.helper.fhir.FhirColumnPath;
 import de.kiaim.cinnamon.platform.model.DataRowTransformationError;
 import de.kiaim.cinnamon.platform.model.DataTransformationError;
 import de.kiaim.cinnamon.platform.model.TransformationResult;
@@ -22,8 +25,11 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -86,6 +92,10 @@ public final class AttributeMatcher {
 	 * Matches the given attribute configurations against the attributes in the data.
 	 * Each attribute in the data is matched at most once, the first matching configuration wins.
 	 * Matching by name falls back to matching by index if the data has no header.
+	 * Matching by FHIR path matches a configuration against all attributes with its path, see {@link #getFhirPath}.
+	 * The configuration stays unmatched if any of these attributes is already matched.
+	 * The matched copies contain the FHIR path of the configuration,
+	 * copies matched by the other strategies contain no FHIR path.
 	 * Attributes matched by a configuration with {@link AttributePresence#IGNORED} are ignored.
 	 * The configuration is kept as matched if it defines a type, so it is available if the attribute is included again.
 	 * Otherwise, the attribute is treated like an attribute without configuration that is ignored.
@@ -113,19 +123,42 @@ public final class AttributeMatcher {
 		final boolean[] isMatched = new boolean[attributesInData.size()];
 		final boolean[] isIgnored = new boolean[attributesInData.size()];
 
+		final List<@Nullable String> fhirPaths = strategy == AttributeMatchingStrategy.FHIR_PATH
+		                                         ? getFhirPaths(attributesInData)
+		                                         : List.of();
+
 		for (final ColumnConfiguration attribute : attributes) {
-			final int dataIndex = switch (strategy) {
-				case NAME -> attribute.getName() == null ? -1 : attributesInData.indexOf(attribute.getName());
+			final List<Integer> dataIndices = switch (strategy) {
+				case NAME -> attribute.getName() == null
+				             ? List.of()
+				             : indicesOf(attributesInData, attribute.getName());
 				case INDEX -> attribute.getIndex() != null && attribute.getIndex() >= 0 &&
-				              attribute.getIndex() < attributesInData.size() ? attribute.getIndex() : -1;
+				              attribute.getIndex() < attributesInData.size()
+				              ? List.of(attribute.getIndex())
+				              : List.of();
+				case FHIR_PATH -> attribute.getFhirPath() == null
+				                  ? List.of()
+				                  : indicesOf(fhirPaths, attribute.getFhirPath());
 			};
 
-			if (dataIndex >= 0 && !isMatched[dataIndex]) {
+			// Matching by name only uses the first attribute with the name
+			final List<Integer> targets = strategy == AttributeMatchingStrategy.NAME && !dataIndices.isEmpty()
+			                              ? dataIndices.subList(0, 1)
+			                              : dataIndices;
+			if (targets.isEmpty() || targets.stream().anyMatch(index -> isMatched[index])) {
+				configOnly.add(copy(attribute));
+				continue;
+			}
+
+			for (final int dataIndex : targets) {
 				isMatched[dataIndex] = true;
 				final ColumnConfiguration copy = copy(attribute);
 				copy.setIndex(dataIndex);
-				if (strategy == AttributeMatchingStrategy.NAME || !attributesInData.get(dataIndex).isEmpty()) {
+				if (strategy != AttributeMatchingStrategy.INDEX || !attributesInData.get(dataIndex).isEmpty()) {
 					copy.setName(attributesInData.get(dataIndex));
+				}
+				if (strategy != AttributeMatchingStrategy.FHIR_PATH) {
+					copy.setFhirPath(null);
 				}
 
 				if (attribute.getPresence() == AttributePresence.IGNORED) {
@@ -135,19 +168,22 @@ public final class AttributeMatcher {
 					}
 				}
 				matched.add(copy);
-			} else {
-				configOnly.add(copy(attribute));
 			}
 		}
 
 		// Handle attributes only present in the data
 		if (dataOnly == DataOnlyHandling.ESTIMATE && estimation != null && hasUnresolved(isMatched, isIgnored)) {
-			for (final ColumnConfiguration estimated : estimation.estimate().getConfigurations()) {
-				final Integer index = estimated.getIndex();
-				if (index != null && index >= 0 && index < isMatched.length && !isMatched[index] &&
-				    !isIgnored[index]) {
-					isMatched[index] = true;
-					matched.add(estimated);
+			final List<ColumnConfiguration> estimatedAttributes = estimation.estimate().getConfigurations();
+			if (strategy == AttributeMatchingStrategy.FHIR_PATH) {
+				addEstimatedGroups(estimatedAttributes, fhirPaths, isMatched, isIgnored, matched);
+			} else {
+				for (final ColumnConfiguration estimated : estimatedAttributes) {
+					final Integer index = estimated.getIndex();
+					if (index != null && index >= 0 && index < isMatched.length && !isMatched[index] &&
+					    !isIgnored[index]) {
+						isMatched[index] = true;
+						matched.add(estimated);
+					}
 				}
 			}
 		} else if (dataOnly == DataOnlyHandling.IGNORE) {
@@ -165,6 +201,199 @@ public final class AttributeMatcher {
 
 		matched.sort(Comparator.comparing(ColumnConfiguration::getIndex));
 		return new Result(matched, ignored, configOnly);
+	}
+
+	/**
+	 * Adds the estimated configurations of the unresolved attributes as groups by their FHIR path.
+	 * A group is only added if the estimations of all its attributes have the same settings,
+	 * because a single configuration of the import configuration must describe all of them.
+	 * Otherwise, the attributes stay unresolved.
+	 *
+	 * @param estimatedAttributes The estimated configurations of all attributes in the data.
+	 * @param fhirPaths           The FHIR paths of the attributes in the data.
+	 * @param isMatched           Whether an attribute is matched, updated for the added attributes.
+	 * @param isIgnored           Whether an attribute is ignored.
+	 * @param matched             The matched configurations, extended by the added attributes.
+	 */
+	private static void addEstimatedGroups(final List<ColumnConfiguration> estimatedAttributes,
+	                                       final List<@Nullable String> fhirPaths, final boolean[] isMatched,
+	                                       final boolean[] isIgnored, final List<ColumnConfiguration> matched) {
+		final Map<Integer, ColumnConfiguration> estimations = new HashMap<>();
+		for (final ColumnConfiguration estimated : estimatedAttributes) {
+			if (estimated.getIndex() != null) {
+				estimations.put(estimated.getIndex(), estimated);
+			}
+		}
+
+		final Map<String, List<Integer>> groups = new LinkedHashMap<>();
+		for (int i = 0; i < isMatched.length; i++) {
+			final String fhirPath = fhirPaths.get(i);
+			if (fhirPath != null && !isMatched[i] && !isIgnored[i]) {
+				groups.computeIfAbsent(fhirPath, key -> new ArrayList<>()).add(i);
+			}
+		}
+
+		for (final Map.Entry<String, List<Integer>> group : groups.entrySet()) {
+			final ColumnConfiguration reference = estimations.get(group.getValue().get(0));
+			final boolean consistent = reference != null && group.getValue().stream().allMatch(
+					index -> estimations.containsKey(index) && hasSameSettings(reference, estimations.get(index)));
+			if (!consistent) {
+				continue;
+			}
+
+			for (final int index : group.getValue()) {
+				isMatched[index] = true;
+				final ColumnConfiguration copy = copy(estimations.get(index));
+				copy.setFhirPath(group.getKey());
+				matched.add(copy);
+			}
+		}
+	}
+
+	/**
+	 * Creates the attribute configurations of the import configuration for the given state of the matching,
+	 * so the state is kept when the attributes are matched again with the given strategy.
+	 * <p>
+	 * For {@link AttributeMatchingStrategy#NAME} and {@link AttributeMatchingStrategy#INDEX},
+	 * contains a configuration for every configured or ignored attribute,
+	 * followed by the unmatched configurations.
+	 * Unmatched configurations that only define a FHIR path use the path as their name.
+	 * <p>
+	 * For {@link AttributeMatchingStrategy#FHIR_PATH}, contains a configuration for every FHIR path of
+	 * a configured or ignored attribute, followed by the unmatched configurations.
+	 * All configured or ignored attributes with the same path must have the same settings,
+	 * see {@link #hasSameSettings}. Attributes without configuration do not affect the group.
+	 * Unmatched configurations without a FHIR path use the path of their name.
+	 * Unmatched configurations with the path of another configuration are merged into it
+	 * if they have the same settings.
+	 *
+	 * @param matched          Configurations of the attributes in the data.
+	 * @param ignoreOnly       Configurations only ignoring an attribute in the data, without a type.
+	 * @param unmatched        Configurations not matching any attribute in the data.
+	 * @param attributesInData The names of the attributes in the data.
+	 * @param strategy         The strategy the configurations are created for.
+	 * @return The attribute configurations.
+	 * @throws BadDataConfigurationException If attributes with the same FHIR path have different settings,
+	 *                                       or an attribute has no FHIR path.
+	 */
+	public static List<ColumnConfiguration> toImportAttributes(final List<ColumnConfiguration> matched,
+	                                                           final List<ColumnConfiguration> ignoreOnly,
+	                                                           final List<ColumnConfiguration> unmatched,
+	                                                           final List<String> attributesInData,
+	                                                           final AttributeMatchingStrategy strategy)
+			throws BadDataConfigurationException {
+		final List<ColumnConfiguration> columns = new ArrayList<>();
+		matched.forEach(attribute -> columns.add(copy(attribute)));
+		ignoreOnly.forEach(attribute -> columns.add(copy(attribute)));
+		columns.sort(Comparator.comparing(ColumnConfiguration::getIndex));
+
+		if (strategy != AttributeMatchingStrategy.FHIR_PATH) {
+			final List<ColumnConfiguration> attributes = new ArrayList<>(columns);
+			for (final ColumnConfiguration attribute : unmatched) {
+				final ColumnConfiguration copy = copy(attribute);
+				if (copy.getName() == null && copy.getIndex() == null) {
+					copy.setName(copy.getFhirPath());
+				}
+				attributes.add(copy);
+			}
+			attributes.forEach(attribute -> attribute.setFhirPath(null));
+			return attributes;
+		}
+
+		final Map<String, Set<String>> conflicts = new LinkedHashMap<>();
+		final Map<String, ColumnConfiguration> groups = new HashMap<>();
+		final List<ColumnConfiguration> attributes = new ArrayList<>();
+		for (final ColumnConfiguration column : columns) {
+			final Integer index = column.getIndex();
+			final String fhirPath = index != null && index >= 0 && index < attributesInData.size()
+			                        ? getFhirPath(attributesInData.get(index))
+			                        : null;
+			if (fhirPath == null) {
+				conflicts.computeIfAbsent(String.valueOf(column.getName()), key -> new LinkedHashSet<>())
+				         .add("The attribute has no FHIR path.");
+				continue;
+			}
+
+			final ColumnConfiguration group = groups.get(fhirPath);
+			if (group == null) {
+				column.setIndex(null);
+				column.setName(null);
+				column.setFhirPath(fhirPath);
+				groups.put(fhirPath, column);
+				attributes.add(column);
+			} else if (!hasSameSettings(group, column)) {
+				conflicts.computeIfAbsent(fhirPath, key -> new LinkedHashSet<>())
+				         .add("Attribute '" + attributesInData.get(index) + "' has different settings than the " +
+				              "other attributes with the same FHIR path.");
+			}
+		}
+
+		for (final ColumnConfiguration attribute : unmatched) {
+			final ColumnConfiguration copy = copy(attribute);
+			if (copy.getFhirPath() == null && copy.getName() != null) {
+				final String fhirPath = getFhirPath(copy.getName());
+				copy.setFhirPath(fhirPath != null ? fhirPath : copy.getName());
+			}
+			if (copy.getFhirPath() == null) {
+				attributes.add(copy);
+				continue;
+			}
+			copy.setIndex(null);
+			copy.setName(null);
+
+			final ColumnConfiguration group = groups.get(copy.getFhirPath());
+			if (group == null) {
+				groups.put(copy.getFhirPath(), copy);
+				attributes.add(copy);
+			} else if (!hasSameSettings(group, copy)) {
+				conflicts.computeIfAbsent(copy.getFhirPath(), key -> new LinkedHashSet<>())
+				         .add("An unmatched configuration has different settings than the other attributes with " +
+				              "the same FHIR path.");
+			}
+		}
+
+		if (!conflicts.isEmpty()) {
+			throw new BadDataConfigurationException(
+					BadDataConfigurationException.ATTRIBUTE_GROUP_CONFLICT,
+					"The attributes cannot be grouped by their FHIR path, " +
+					"because attributes with the same path have different settings.",
+					new ErrorDetails().withValidationErrors(conflicts));
+		}
+
+		return attributes;
+	}
+
+	/**
+	 * Returns the FHIR path of the given attribute name without the position of the resource,
+	 * e.g., {@code Observation.code.coding[0].code} for {@code Observation[2].code.coding[0].code}.
+	 *
+	 * @param name The name of the attribute.
+	 * @return The FHIR path or null if the name is not a FHIR path.
+	 */
+	@Nullable
+	public static String getFhirPath(final String name) {
+		try {
+			return FhirColumnPath.parse(name).resourcePath();
+		} catch (final IllegalArgumentException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * Checks if the given configurations have the same settings, i.e., type, scale, presence,
+	 * and additional configurations. The order of the additional configurations is ignored.
+	 * Index, name and FHIR path are not compared.
+	 *
+	 * @param a The first configuration.
+	 * @param b The second configuration.
+	 * @return If both configurations have the same settings.
+	 */
+	public static boolean hasSameSettings(final ColumnConfiguration a, final ColumnConfiguration b) {
+		return Objects.equals(a.getType(), b.getType()) && Objects.equals(a.getScale(), b.getScale()) &&
+		       Objects.equals(a.getPresence(), b.getPresence()) &&
+		       a.getConfigurations().size() == b.getConfigurations().size() &&
+		       a.getConfigurations().containsAll(b.getConfigurations()) &&
+		       b.getConfigurations().containsAll(a.getConfigurations());
 	}
 
 	/**
@@ -207,6 +436,7 @@ public final class AttributeMatcher {
 				final ColumnConfiguration copy = copy(attribute);
 				copy.setIndex(attributes.size());
 				copy.setPresence(null);
+				copy.setFhirPath(null);
 				attributes.add(copy);
 			}
 		}
@@ -320,6 +550,7 @@ public final class AttributeMatcher {
 		                                                         attribute.getType(), attribute.getScale(),
 		                                                         new ArrayList<>(attribute.getConfigurations()));
 		copy.setPresence(attribute.getPresence());
+		copy.setFhirPath(attribute.getFhirPath());
 		return copy;
 	}
 
@@ -345,6 +576,24 @@ public final class AttributeMatcher {
 		return attribute.getPresence() == null
 		       ? handleConfigOnly == HandleConfigOnlyStrategy.ERROR
 		       : attribute.getPresence() == AttributePresence.REQUIRED;
+	}
+
+	private static List<@Nullable String> getFhirPaths(final List<String> attributesInData) {
+		final List<@Nullable String> fhirPaths = new ArrayList<>(attributesInData.size());
+		for (final String name : attributesInData) {
+			fhirPaths.add(getFhirPath(name));
+		}
+		return fhirPaths;
+	}
+
+	private static List<Integer> indicesOf(final List<@Nullable String> values, final String value) {
+		final List<Integer> indices = new ArrayList<>();
+		for (int i = 0; i < values.size(); i++) {
+			if (value.equals(values.get(i))) {
+				indices.add(i);
+			}
+		}
+		return indices;
 	}
 
 	private static boolean hasUnresolved(final boolean[] isMatched, final boolean[] isIgnored) {

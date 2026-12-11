@@ -246,6 +246,8 @@ public class DatabaseService {
 	 *
 	 * @param project                The project of which the import configuration should be stored.
 	 * @param importConfigurationDTO The import configuration to be stored.
+	 * @throws BadDataConfigurationException    If the matching strategy cannot be applied to the file or
+	 *                                          the attributes do not define the values required by the strategy.
 	 * @throws BadDataSetIdException            If the dataset is already stored.
 	 * @throws InternalIOException              If reading the file failed.
 	 * @throws InternalMissingHandlingException If no processor for the file type of the file could be found.
@@ -254,8 +256,13 @@ public class DatabaseService {
 	public void storeImportConfiguration(
 			final ProjectEntity project,
 			final ImportConfigurationDTO importConfigurationDTO
-	) throws BadDataSetIdException, InternalIOException, InternalMissingHandlingException {
+	) throws BadDataConfigurationException, BadDataSetIdException, InternalIOException,
+			         InternalMissingHandlingException {
 		throwIfStored(project.getOriginalData().getDataSet());
+		throwIfStrategyUnsupported(project, importConfigurationDTO.getAttributeMatching());
+		if (importConfigurationDTO.getAttributeMatching() == AttributeMatchingStrategy.FHIR_PATH) {
+			throwIfFhirPathsInvalid(importConfigurationDTO.getAttributes());
+		}
 
 		final var entity = project.getOriginalData().getImportConfiguration();
 		importConfigurationMapper.updateEntity(entity, importConfigurationDTO);
@@ -300,23 +307,36 @@ public class DatabaseService {
 	 * @param project The project of which the import configuration should be exported.
 	 * @return The exported DTO.
 	 *
-	 * @throws BadStateException If the import configuration is not available.
-	 * @throws InternalIOException If writing the configuration failed.
+	 * @throws BadStateException             If the import configuration is not available.
+	 * @throws InternalInvalidStateException If the matched attributes cannot be grouped by their FHIR path.
+	 * @throws InternalIOException           If writing the configuration failed.
 	 */
 	@Transactional(readOnly = true)
 	public ImportConfigurationDTO exportImportConfiguration(final ProjectEntity project)
-			throws BadStateException, InternalIOException {
-		final DataConfiguration matchedAttributes = project.getOriginalData().getImportResult().getMatchedAttributes();
-		if (matchedAttributes == null) {
+			throws BadStateException, InternalInvalidStateException, InternalIOException {
+		final ImportResultEntity importResult = project.getOriginalData().getImportResult();
+		final DataConfiguration matchedAttributes = importResult.getMatchedAttributes();
+		final List<String> attributesInData = project.getOriginalData().getFile().getAttributeNames();
+		if (matchedAttributes == null || attributesInData == null) {
 			throw new BadStateException(BadStateException.NO_ORIGINAL_DATA_CONFIGURATION,
 			                            "The project does not contain a data configuration for the original data!");
 		}
 
-		final List<ColumnConfiguration> attributes = new ArrayList<>(matchedAttributes.getConfigurations());
-		attributes.addAll(createIgnoreOnlyAttributes(project));
-		attributes.sort(Comparator.comparing(ColumnConfiguration::getIndex));
+		final ImportConfigurationEntity importConfiguration = project.getOriginalData().getImportConfiguration();
+		final List<ColumnConfiguration> attributes;
+		try {
+			attributes = AttributeMatcher.toImportAttributes(
+					matchedAttributes.getConfigurations(),
+					createIgnoreOnlyAttributes(matchedAttributes.getConfigurations(),
+					                           importResult.getIgnoredAttributes(), attributesInData,
+					                           importConfiguration.getHandleDataOnly()),
+					List.of(), attributesInData, importConfiguration.getAttributeMatching());
+		} catch (final BadDataConfigurationException e) {
+			throw new InternalInvalidStateException(InternalInvalidStateException.INVALID_CONFIGURATION,
+			                                        "The matched attributes are inconsistent!", e);
+		}
 
-		final var dto = importConfigurationMapper.toDto(project.getOriginalData().getImportConfiguration());
+		final var dto = importConfigurationMapper.toDto(importConfiguration);
 		dto.setAttributes(attributes);
 		return dto;
 	}
@@ -358,15 +378,24 @@ public class DatabaseService {
 	/**
 	 * Replaces the attribute matching of the original data with the given attributes.
 	 * The matched attributes are not required to cover all attributes in the data, so drafts can be stored.
-	 * Updates the handling of unmatched attributes if given.
+	 * Updates the handling of unmatched attributes and the matching strategy if given.
 	 * If the handling of attributes only present in the data changes, the attributes are matched again,
 	 * so attributes without configuration are handled by the new strategy.
+	 * <p>
+	 * The import configuration is updated, so the given attributes are kept when matching again,
+	 * see {@link AttributeMatcher#toImportAttributes}.
+	 * For {@link AttributeMatchingStrategy#FHIR_PATH}, the attributes with the same FHIR path form one configuration,
+	 * so they must have the same settings, and the attributes are matched again.
+	 * Changing the matching strategy converts the configurations of the import configuration to the new strategy
+	 * and matches the attributes again.
 	 * Deletes the stored dataset if it is not confirmed.
 	 *
 	 * @param project The project.
 	 * @param request The matched and unmatched attributes.
 	 * @return The new overview.
-	 * @throws BadDataConfigurationException       If a matched attribute does not refer to an attribute in the data.
+	 * @throws BadDataConfigurationException       If a matched attribute does not refer to an attribute in the data,
+	 *                                             the matching strategy cannot be applied to the file,
+	 *                                             or the attributes cannot be grouped by their FHIR path.
 	 * @throws BadDataSetIdException               If the dataset is already confirmed.
 	 * @throws BadStateException                   If the file is not available.
 	 * @throws InternalDataSetPersistenceException If deleting the stored dataset failed.
@@ -378,13 +407,20 @@ public class DatabaseService {
 	                                                      final AttributeMatchingRequest request)
 			throws BadDataConfigurationException, BadDataSetIdException, BadStateException,
 					       InternalDataSetPersistenceException, InternalIOException, InternalMissingHandlingException {
-		deleteDataSetIfNotConfirmedOrThrow(project.getOriginalData().getDataSet());
+		throwIfConfirmed(project.getOriginalData().getDataSet());
 
 		final List<String> attributesInData = project.getOriginalData().getFile().getAttributeNames();
 		if (attributesInData == null) {
 			throw new BadStateException(BadStateException.NO_DATASET_FILE,
 			                            "Matching attributes requires the file for the dataset to be selected!");
 		}
+
+		final ImportConfigurationEntity importConfiguration = project.getOriginalData().getImportConfiguration();
+		final AttributeMatchingStrategy previousStrategy = importConfiguration.getAttributeMatching();
+		final AttributeMatchingStrategy strategy = request.getAttributeMatching() != null
+		                                           ? request.getAttributeMatching()
+		                                           : previousStrategy;
+		throwIfStrategyUnsupported(project, strategy);
 
 		for (final ColumnConfiguration attribute : request.getAttributes()) {
 			final Integer index = attribute.getIndex();
@@ -410,21 +446,34 @@ public class DatabaseService {
 		ignored.sort(Comparator.naturalOrder());
 		matched.sort(Comparator.comparing(ColumnConfiguration::getIndex));
 
+		// Created before anything is modified, so nothing is stored if the attributes cannot be converted.
+		// Uses the previous handling, so attributes ignored by it are not stored as explicitly ignored.
+		final List<ColumnConfiguration> importAttributes = AttributeMatcher.toImportAttributes(
+				matched,
+				createIgnoreOnlyAttributes(matched, ignored, attributesInData, importConfiguration.getHandleDataOnly()),
+				request.getUnmatchedAttributes(), attributesInData, strategy);
+
+		deleteDataSetIfNotConfirmedOrThrow(project.getOriginalData().getDataSet());
+
 		// The matching is set by the user and might rename attributes, so the result is stored as is
 		final ImportResultEntity importResult = project.getOriginalData().getImportResult();
 		importResult.setMatchedAttributes(createDataConfiguration(matched));
 		importResult.setIgnoredAttributes(ignored);
 		importResult.setUnmatchedAttributes(createDataConfiguration(request.getUnmatchedAttributes()));
 		updateDataSetConfiguration(importResult);
-		// Uses the previous handling, so attributes ignored by it are not stored as explicitly ignored
-		updateImportConfigurationFromResult(project);
+		importConfiguration.setAttributes(createDataConfiguration(importAttributes));
+		importConfiguration.setAttributeMatching(strategy);
 
-		final ImportConfigurationEntity importConfiguration = project.getOriginalData().getImportConfiguration();
 		if (request.getHandleConfigOnly() != null) {
 			importConfiguration.setHandleConfigOnly(request.getHandleConfigOnly());
 		}
+		boolean matchAgain = strategy != previousStrategy || strategy == AttributeMatchingStrategy.FHIR_PATH;
 		if (request.getHandleDataOnly() != null && request.getHandleDataOnly() != importConfiguration.getHandleDataOnly()) {
 			importConfiguration.setHandleDataOnly(request.getHandleDataOnly());
+			matchAgain = true;
+		}
+		// Groups are matched again, so the result contains the configuration of the group for all its attributes
+		if (matchAgain) {
 			matchAttributes(project);
 		}
 
@@ -818,52 +867,29 @@ public class DatabaseService {
 	}
 
 	/**
-	 * Replaces the import configuration with the state of the import result,
-	 * so changes made directly to the result are kept when the attributes are matched again.
-	 * The attributes contain the matched attributes and the ignored attributes without configuration first,
-	 * so they take precedence over unmatched ones.
-	 *
-	 * @param project The project.
-	 */
-	private void updateImportConfigurationFromResult(final ProjectEntity project) {
-		final ImportResultEntity importResult = project.getOriginalData().getImportResult();
-
-		final List<ColumnConfiguration> attributes = new ArrayList<>();
-		if (importResult.getMatchedAttributes() != null) {
-			importResult.getMatchedAttributes().getConfigurations().forEach(a -> attributes.add(AttributeMatcher.copy(a)));
-		}
-		attributes.addAll(createIgnoreOnlyAttributes(project));
-		attributes.sort(Comparator.comparing(ColumnConfiguration::getIndex));
-		if (importResult.getUnmatchedAttributes() != null) {
-			importResult.getUnmatchedAttributes().getConfigurations().forEach(a -> attributes.add(AttributeMatcher.copy(a)));
-		}
-
-		project.getOriginalData().getImportConfiguration().setAttributes(createDataConfiguration(attributes));
-	}
-
-	/**
 	 * Creates configurations for the ignored attributes in the data without a matched configuration.
 	 * They only contain the index, the name if the data has a header, and {@link AttributePresence#IGNORED}.
 	 * Not created for {@link HandleDataOnlyStrategy#REMOVE_ATTRIBUTE}, because these attributes are ignored anyway.
 	 *
-	 * @param project The project.
+	 * @param matched          Configurations of the attributes in the data.
+	 * @param ignored          Indices of the ignored attributes.
+	 * @param attributesInData The names of the attributes in the data.
+	 * @param handleDataOnly   The handling of attributes only present in the data.
 	 * @return The configurations ordered by their index.
 	 */
-	private List<ColumnConfiguration> createIgnoreOnlyAttributes(final ProjectEntity project) {
-		final ImportResultEntity importResult = project.getOriginalData().getImportResult();
-		final List<String> attributesInData = project.getOriginalData().getFile().getAttributeNames();
-		if (attributesInData == null || project.getOriginalData().getImportConfiguration().getHandleDataOnly() ==
-		                                HandleDataOnlyStrategy.REMOVE_ATTRIBUTE) {
+	private List<ColumnConfiguration> createIgnoreOnlyAttributes(final List<ColumnConfiguration> matched,
+	                                                             final List<Integer> ignored,
+	                                                             final List<String> attributesInData,
+	                                                             final HandleDataOnlyStrategy handleDataOnly) {
+		if (handleDataOnly == HandleDataOnlyStrategy.REMOVE_ATTRIBUTE) {
 			return List.of();
 		}
 
 		final Set<Integer> configured = new HashSet<>();
-		if (importResult.getMatchedAttributes() != null) {
-			importResult.getMatchedAttributes().getConfigurations().forEach(a -> configured.add(a.getIndex()));
-		}
+		matched.forEach(a -> configured.add(a.getIndex()));
 
 		final List<ColumnConfiguration> attributes = new ArrayList<>();
-		for (final int index : importResult.getIgnoredAttributes()) {
+		for (final int index : ignored) {
 			if (configured.contains(index) || index >= attributesInData.size()) {
 				continue;
 			}
@@ -875,6 +901,62 @@ public class DatabaseService {
 			attributes.add(attribute);
 		}
 		return attributes;
+	}
+
+	/**
+	 * Throws an exception if the given matching strategy cannot be applied to the file of the given project.
+	 * {@link AttributeMatchingStrategy#FHIR_PATH} requires a FHIR file.
+	 * Does nothing if the file configuration is not available.
+	 *
+	 * @param project  The project.
+	 * @param strategy The matching strategy.
+	 * @throws BadDataConfigurationException If the strategy cannot be applied.
+	 */
+	private void throwIfStrategyUnsupported(final ProjectEntity project, final AttributeMatchingStrategy strategy)
+			throws BadDataConfigurationException {
+		final FileConfigurationEntity fileConfiguration = project.getOriginalData().getFile().getFileConfiguration();
+		if (strategy != AttributeMatchingStrategy.FHIR_PATH || fileConfiguration == null) {
+			return;
+		}
+
+		final FileType fileType = fileConfiguration.getFileType();
+		if (fileType != FileType.FHIR_BUNDLE && fileType != FileType.FHIR_NDJSON) {
+			throw new BadDataConfigurationException(BadDataConfigurationException.UNSUPPORTED_MATCHING_STRATEGY,
+			                                        "Matching attributes by their FHIR path requires a FHIR file!");
+		}
+	}
+
+	/**
+	 * Throws an exception if the given attribute configurations cannot be matched by their FHIR path,
+	 * i.e., a configuration has no FHIR path or multiple configurations have the same path.
+	 *
+	 * @param attributes The attribute configurations.
+	 * @throws BadDataConfigurationException If the configurations are invalid, contains the validation errors.
+	 */
+	private void throwIfFhirPathsInvalid(@Nullable final List<ColumnConfiguration> attributes)
+			throws BadDataConfigurationException {
+		if (attributes == null) {
+			return;
+		}
+
+		final Map<String, Set<String>> errors = new LinkedHashMap<>();
+		final Set<String> fhirPaths = new HashSet<>();
+		for (int i = 0; i < attributes.size(); i++) {
+			final String fhirPath = attributes.get(i).getFhirPath();
+			if (fhirPath == null || fhirPath.isBlank()) {
+				errors.computeIfAbsent("attributes[" + i + "].fhirPath", key -> new HashSet<>())
+				      .add("The FHIR path must not be empty!");
+			} else if (!fhirPaths.add(fhirPath)) {
+				errors.computeIfAbsent("attributes[" + i + "].fhirPath", key -> new HashSet<>())
+				      .add("The FHIR path must be unique!");
+			}
+		}
+
+		if (!errors.isEmpty()) {
+			throw new BadDataConfigurationException(BadDataConfigurationException.INVALID_CONFIGURATION,
+			                                        "The attributes cannot be matched by their FHIR path.",
+			                                        new ErrorDetails().withValidationErrors(errors));
+		}
 	}
 
 	/**
@@ -968,7 +1050,10 @@ public class DatabaseService {
 				if (!AttributeMatcher.isRequired(attribute, importConfiguration.getHandleConfigOnly())) {
 					continue;
 				}
-				errors.add(new AttributeMatchingResult(attribute.getIndex(), attribute.getName(),
+				errors.add(new AttributeMatchingResult(attribute.getIndex(),
+				                                       attribute.getName() != null
+				                                       ? attribute.getName()
+				                                       : attribute.getFhirPath(),
 				                                       AttributeMatchOutcome.CONFIG_ONLY));
 			}
 		}

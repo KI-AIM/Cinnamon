@@ -117,6 +117,20 @@ class AttributeMatchingTest extends DatabaseTest {
 	}
 
 	@Test
+	void fhirPathRequiresFhirFile() {
+		final ColumnConfiguration attribute = new ColumnConfiguration(null, null, DataType.STRING, DataScale.NOMINAL,
+		                                                              new ArrayList<>());
+		attribute.setFhirPath("Patient.gender");
+
+		final BadDataConfigurationException exception = assertThrows(
+				BadDataConfigurationException.class,
+				() -> databaseService.storeImportConfiguration(testProject, importConfiguration(
+						List.of(attribute), AttributeMatchingStrategy.FHIR_PATH, HandleConfigOnlyStrategy.ERROR,
+						HandleDataOnlyStrategy.ERROR)));
+		assertTrue(exception.getErrorCode().endsWith("_" + BadDataConfigurationException.UNSUPPORTED_MATCHING_STRATEGY));
+	}
+
+	@Test
 	void ignoreConfigOnlyAndKeepDataOnly() throws ApiException {
 		final List<ColumnConfiguration> attributes = estimatedAttributes();
 		attributes.remove(5);

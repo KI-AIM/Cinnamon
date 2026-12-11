@@ -1,6 +1,7 @@
 package de.kiaim.cinnamon.platform.model.dto;
 
 import de.kiaim.cinnamon.model.configuration.data.attributes.ColumnConfiguration;
+import de.kiaim.cinnamon.model.enumeration.AttributeMatchingStrategy;
 import de.kiaim.cinnamon.model.enumeration.HandleConfigOnlyStrategy;
 import de.kiaim.cinnamon.model.enumeration.HandleDataOnlyStrategy;
 import de.kiaim.cinnamon.model.validation.UniqueColumnIndexConstraint;
@@ -46,6 +47,17 @@ public class AttributeMatchingRequest {
 	@Schema(description = "Configurations of attributes that are not matched to the data. Their presence defines whether they cause an error when storing the dataset.")
 	@NotNull
 	private List<ColumnConfiguration> unmatchedAttributes = new ArrayList<>();
+
+	/**
+	 * New matching strategy, null to keep the current one.
+	 * If changed, the configurations of the import configuration are converted to the new strategy
+	 * and the attributes are matched again.
+	 * Converting to {@link AttributeMatchingStrategy#FHIR_PATH} fails
+	 * if attributes with the same FHIR path have different settings.
+	 */
+	@Schema(description = "New matching strategy, null to keep the current one. If changed, the configurations are converted to the new strategy and the attributes are matched again.")
+	@Nullable
+	private AttributeMatchingStrategy attributeMatching = null;
 
 	/**
 	 * New handling of attributes only present in the configuration, null to keep the current one.

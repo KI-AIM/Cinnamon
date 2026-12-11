@@ -42,6 +42,9 @@ public class ColumnConfigurationDeserializer extends ValueDeserializer<ColumnCon
 		final String columnName = jsonNode.has("name")
 		                          ? jsonNode.get("name").asString()
 		                          : null;
+		final String fhirPath = jsonNode.hasNonNull("fhirPath")
+		                        ? jsonNode.get("fhirPath").asString()
+		                        : null;
 		final DataType type = jsonNode.has("type")
 		                      ? p.objectReadContext().readValue(jsonNode.get("type").traverse(p.objectReadContext()), DataType.class)
 		                      : null;
@@ -59,6 +62,7 @@ public class ColumnConfigurationDeserializer extends ValueDeserializer<ColumnCon
 		final ColumnConfiguration columnConfiguration = new ColumnConfiguration(index, columnName, type, scale,
 		                                                                        configurations);
 		columnConfiguration.setPresence(presence);
+		columnConfiguration.setFhirPath(fhirPath);
 		return columnConfiguration;
 	}
 

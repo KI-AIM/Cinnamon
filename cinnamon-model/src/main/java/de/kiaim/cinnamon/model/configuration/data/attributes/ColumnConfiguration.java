@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import tools.jackson.databind.annotation.JsonDeserialize;
+import de.kiaim.cinnamon.model.enumeration.AttributeMatchingStrategy;
 import de.kiaim.cinnamon.model.enumeration.AttributePresence;
 import de.kiaim.cinnamon.model.enumeration.DataScale;
 import de.kiaim.cinnamon.model.enumeration.DataType;
@@ -33,7 +34,7 @@ import java.util.List;
  */
 @Schema(description = "Configuration of a single column in the data set.")
 @DateFormatProvidedConstraint @ScaleApplicableToType
-@JsonPropertyOrder({"index", "name", "type", "scale", "presence", "configurations"})
+@JsonPropertyOrder({"index", "name", "fhirPath", "type", "scale", "presence", "configurations"})
 @NoArgsConstructor
 @Getter @Setter
 @EqualsAndHashCode
@@ -89,6 +90,16 @@ public class ColumnConfiguration implements Serializable {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Nullable
     AttributePresence presence;
+
+    /**
+     * The FHIR path of the attributes matched by this configuration, e.g. {@code Observation.valueQuantity.value}.
+     * Only used by the import configuration with {@link AttributeMatchingStrategy#FHIR_PATH}.
+     * Always null in the configuration of a dataset.
+     */
+    @Schema(description = "Only used by the import configuration with the FHIR_PATH matching strategy. FHIR path of the attributes matched by this configuration.", example = "Observation.valueQuantity.value")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Nullable
+    String fhirPath;
 
     /**
      * A list of configurations for the column

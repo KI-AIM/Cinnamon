@@ -33,6 +33,16 @@ public class BadDataConfigurationException extends BadRequestException {
 	 */
 	public static final String INVALID_CONFIGURATION = "5";
 
+	/**
+	 * Exception code for attributes with the same FHIR path that cannot be grouped into one configuration.
+	 */
+	public static final String ATTRIBUTE_GROUP_CONFLICT = "6";
+
+	/**
+	 * Exception code for an attribute matching strategy that cannot be applied to the data.
+	 */
+	public static final String UNSUPPORTED_MATCHING_STRATEGY = "7";
+
 	public BadDataConfigurationException(final String exceptionCode, final String message) {
 		super(exceptionCode, message);
 	}

@@ -75,6 +75,7 @@ export class DataConfigurationService {
                     .map((attribute, index) => {
                         const configuration = Object.assign(new ColumnConfiguration(), attribute, {index: index});
                         delete configuration.presence;
+                        delete configuration.fhirPath;
                         return configuration;
                     });
                 return dataConfiguration;
@@ -134,13 +135,14 @@ export class DataConfigurationService {
      * Attributes in the data that are missing stay unresolved.
      * @param unmatchedAttributes The configurations that do not match any attribute in the data,
      * their presence defines whether they are required.
-     * @param handling The new handling of unmatched attributes, not changed if omitted.
+     * @param handling The new handling of unmatched attributes and the new matching strategy, not changed if omitted.
      * Changing the handling of attributes only present in the data matches the attributes again on the server.
+     * Changing the matching strategy converts the configurations to the new strategy and matches them again.
      */
     public storeAttributeMatching(
         attributes: ColumnConfiguration[],
         unmatchedAttributes: ColumnConfiguration[],
-        handling: Partial<Pick<ImportConfiguration, 'handleConfigOnly' | 'handleDataOnly'>> = {},
+        handling: Partial<Pick<ImportConfiguration, 'attributeMatching' | 'handleConfigOnly' | 'handleDataOnly'>> = {},
     ): Observable<AttributeImportOverview> {
         return this.projectService.projectIdRequiredOnce$.pipe(
             switchMap(projectId => this.httpClient.put<AttributeImportOverview>(
@@ -148,6 +150,7 @@ export class DataConfigurationService {
                 {
                     attributes: attributes,
                     unmatchedAttributes: unmatchedAttributes,
+                    attributeMatching: handling.attributeMatching ?? null,
                     handleConfigOnly: handling.handleConfigOnly ?? null,
                     handleDataOnly: handling.handleDataOnly ?? null,
                 },

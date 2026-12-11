@@ -30,6 +30,7 @@
             <mat-error *ngIf="columnConfigurationForm.controls['name'].hasError('unique')">
                 Name must be unique
             </mat-error>
+            <mat-hint *ngIf="groupSize > 1">Configured together with {{ groupSize - 1 }} other {{ groupSize === 2 ? 'attribute' : 'attributes' }}</mat-hint>
         </mat-form-field>
     </div>
 
@@ -81,7 +82,8 @@
     <div class="d-flex flex-column px-2 input-height">
         <div class="h-100 d-flex justify-content-center align-items-center">
             <app-additional-configuration [attrNumber]="attrNumber" [disabled]="disabled"
-                                          [form]="columnConfigurationForm">
+                                          [form]="columnConfigurationForm" [fhirPath]="fhirPath"
+                                          [groupSize]="groupSize">
             </app-additional-configuration>
         </div>
     </div>

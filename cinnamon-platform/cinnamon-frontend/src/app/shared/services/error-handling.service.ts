@@ -124,6 +124,15 @@ export class ErrorHandlingService {
                 }
             }
 
+        } else if (error.errorCode === 'PLATFORM_1_9_6') {
+            // Attributes with the same FHIR path cannot be grouped
+            errorMessage = error.errorMessage;
+            for (const [fhirPath, errors] of Object.entries(error.errorDetails?.validationErrors ?? {})) {
+                errorMessage += "\n" + fhirPath + ":\n";
+                for (const message of errors as string[]) {
+                    errorMessage += "- " + message + "\n";
+                }
+            }
         } else if (error.errorCode === 'PLATFORM_2_4_4') {
             errorMessage = `Failed to fetch available algorithms for the ${this.getConfigurationDisplayName(error.errorDetails)}. You can skip this step or try again later.`;
         } else if (error.errorCode === 'PLATFORM_2_4_5') {

@@ -12,14 +12,16 @@ import {
 import { Mode } from "@core/enums/mode";
 import { LockedInformation, StateManagementService } from "@core/services/state-management.service";
 import { noSpaceValidator } from "@shared/directives/no-space-validator.directive";
+import { Configuration } from "@shared/model/configuration";
 import { ConfigurationInputDefinition } from "@shared/model/configuration-input-definition";
 import { ConfigurationInputType } from "@shared/model/configuration-input-type";
 import {
     AttributeImportOverview,
+    AttributeMatchingStrategy,
     DataAttribute,
     ImportConfiguration
 } from "@shared/model/attribute-import-overview";
-import { AttributePresence, ColumnConfiguration } from "@shared/model/column-configuration";
+import { AttributePresence, ColumnConfiguration, getFhirPath } from "@shared/model/column-configuration";
 import { DataScale, DataScaleMetadata } from "@shared/model/data-scale";
 import { DataType } from "@shared/model/data-type";
 import { DateFormatConfiguration } from "@shared/model/date-format-configuration";
@@ -83,6 +85,30 @@ export class DataConfigurationComponent implements OnInit {
      */
     protected unmatchedAttributes: ColumnConfiguration[] = [];
     /**
+     * Strategy for matching the configurations against the attributes in the data.
+     * Changes are stored immediately, because the configurations are converted and matched again.
+     */
+    protected attributeMatching: AttributeMatchingStrategy = 'NAME';
+    /**
+     * FHIR path of the group of the attribute at each position in the {@link attributeForm}.
+     * Only set for {@link AttributeMatchingStrategy} FHIR_PATH, where all attributes with the same path are
+     * configured by a single configuration and therefore always have the same settings.
+     */
+    protected groupPaths: (string | null)[] = [];
+    /**
+     * Targets for assigning an unmatched configuration.
+     * For FHIR_PATH, one target per group of attributes without configuration.
+     */
+    protected assignmentTargets: { position: number, label: string }[] = [];
+    /**
+     * Positions of the attributes in the {@link attributeForm} per FHIR path.
+     */
+    private groupPositions = new Map<string, number[]>();
+    /**
+     * Set while the settings of a group are copied, so the copies do not trigger copying again.
+     */
+    private syncingGroup: boolean = false;
+    /**
      * Handling of attributes only present in the configuration.
      */
     protected handleConfigOnly: ImportConfiguration['handleConfigOnly'] = 'ERROR';
@@ -96,6 +122,13 @@ export class DataConfigurationComponent implements OnInit {
         {value: 'ERROR', label: 'Required'},
         {value: 'IGNORE', label: 'Optional'},
     ];
+    /**
+     * Options for {@link attributeMatching}, FHIR_PATH is only offered for FHIR files.
+     * Updated by {@link updateAttributeMatchingOptions} instead of a getter,
+     * because a new array on every change detection makes the select recreate its options endlessly.
+     */
+    protected attributeMatchingOptions: { value: AttributeMatchingStrategy, label: string }[] = [];
+
     protected readonly handleDataOnlyOptions: { value: ImportConfiguration['handleDataOnly'], label: string }[] = [
         {value: 'ERROR', label: 'Configure manually'},
         {value: 'ESTIMATE_CONFIG', label: 'Estimate configuration'},
@@ -270,6 +303,41 @@ export class DataConfigurationComponent implements OnInit {
     }
 
     /**
+     * Changes the strategy for matching the configurations against the attributes in the data.
+     * Stores the current matching, which is converted to the new strategy on the server and matched again.
+     * Switching to FHIR_PATH fails if attributes with the same FHIR path have different settings.
+     */
+    protected setAttributeMatching(attributeMatching: AttributeMatchingStrategy): void {
+        const previous = this.attributeMatching;
+        // Set the value, so the selection is reset by changing it back if storing fails
+        this.attributeMatching = attributeMatching;
+        this.loadingService.setLoadingStatus(true);
+        this.configuration.storeAttributeMatching(
+            this.collectAttributes(), this.unmatchedAttributes,
+            {attributeMatching: attributeMatching, handleConfigOnly: this.handleConfigOnly},
+        ).subscribe({
+            next: () => {
+                this.updateAttributeMatchingOptions(this.fileType);
+                this.loadingService.setLoadingStatus(false);
+            },
+            error: (e) => {
+                this.attributeMatching = previous;
+                this.loadingService.setLoadingStatus(false);
+                this.errorHandlingService.addError(e, "Failed to change how the configurations are matched.");
+            },
+        });
+    }
+
+    /**
+     * Number of attributes configured together with the attribute at the given position, including itself.
+     * Greater than one for attributes grouped by their FHIR path.
+     */
+    protected getGroupSize(position: number): number {
+        const path = this.groupPaths[position];
+        return path == null ? 1 : this.groupPositions.get(path)!.length;
+    }
+
+    /**
      * Returns the selected presence of the attribute of the given form.
      * 'DEFAULT' if the configuration does not define one and follows {@link handleConfigOnly}.
      * @param group The form of the attribute.
@@ -320,7 +388,9 @@ export class DataConfigurationComponent implements OnInit {
      * @param position The position of the attribute in the {@link attributeForm}.
      */
     protected assignUnmatchedAttribute(unmatched: ColumnConfiguration, position: number): void {
+        // Configurations of FHIR paths only define the path, the attributes get the names of the data
         const columnConfiguration = plainToInstance(ColumnConfiguration, structuredClone(unmatched));
+        delete columnConfiguration.fhirPath;
         if (this.dataAttributes[position].name !== "") {
             columnConfiguration.name = this.dataAttributes[position].name;
         }
@@ -394,6 +464,8 @@ export class DataConfigurationComponent implements OnInit {
      * The sections of the attributes are defined by the overview, so attributes do not move while being edited.
      */
     private initAttributeMatching(overview: AttributeImportOverview, fileType: FileType | null): void {
+        this.attributeMatching = overview.importConfiguration.attributeMatching;
+        this.updateAttributeMatchingOptions(fileType);
         this.handleConfigOnly = overview.importConfiguration.handleConfigOnly;
         this.handleDataOnly = overview.importConfiguration.handleDataOnly;
 
@@ -427,6 +499,98 @@ export class DataConfigurationComponent implements OnInit {
         }
 
         this.attributeForm = this.createConfigurationArrayForm(attributes, fileType);
+        this.initGroups();
+    }
+
+    /**
+     * Groups the attributes by their FHIR path if the configurations are matched by FHIR path.
+     * Changes to the settings of an attribute are copied to all attributes of its group.
+     */
+    private initGroups(): void {
+        this.groupPositions = new Map();
+        this.groupPaths = this.dataAttributes.map(() => null);
+        if (this.attributeMatching === 'FHIR_PATH') {
+            this.dataAttributes.forEach((attribute, position) => {
+                const path = getFhirPath(attribute.name);
+                this.groupPaths[position] = path;
+                if (path !== null) {
+                    this.groupPositions.set(path, [...(this.groupPositions.get(path) ?? []), position]);
+                }
+            });
+            this.getAttributeForms().forEach((_, position) => this.linkGroup(position));
+        }
+
+        this.assignmentTargets = [];
+        const assignedPaths = new Set<string>();
+        for (const position of this.unconfiguredPositions) {
+            const path = this.groupPaths[position];
+            if (path === null) {
+                this.assignmentTargets.push({position: position, label: this.getAttributeName(position)});
+            } else if (!assignedPaths.has(path)) {
+                assignedPaths.add(path);
+                const size = this.getGroupSize(position);
+                this.assignmentTargets.push({
+                    position: position,
+                    label: path + (size > 1 ? ` (${size} attributes)` : ''),
+                });
+            }
+        }
+    }
+
+    /**
+     * Copies changes to the settings of the attribute at the given position to all attributes of its group.
+     */
+    private linkGroup(position: number): void {
+        if (this.getGroupSize(position) > 1) {
+            this.getAttributeForms()[position].valueChanges.subscribe(() => this.syncGroup(position));
+        }
+    }
+
+    /**
+     * Copies the settings of the attribute at the given position to all other attributes of its group.
+     */
+    private syncGroup(position: number): void {
+        const path = this.groupPaths[position];
+        if (this.syncingGroup || path == null) {
+            return;
+        }
+
+        this.syncingGroup = true;
+        try {
+            const forms = this.getAttributeForms();
+            for (const other of this.groupPositions.get(path)!) {
+                if (other !== position) {
+                    this.copySettings(forms[position], forms[other]);
+                }
+            }
+        } finally {
+            this.syncingGroup = false;
+        }
+    }
+
+    /**
+     * Copies type, scale, presence and the additional configurations from one attribute form to another.
+     * The name and the index are kept.
+     */
+    private copySettings(source: FormGroup, target: FormGroup): void {
+        for (const name of ['type', 'scale', 'presence']) {
+            if (target.controls[name].value !== source.controls[name].value) {
+                target.controls[name].setValue(source.controls[name].value);
+            }
+        }
+
+        const sourceConfigurations = source.controls['configurations'] as FormArray;
+        const targetConfigurations = target.controls['configurations'] as FormArray;
+        if (JSON.stringify(sourceConfigurations.getRawValue()) !== JSON.stringify(targetConfigurations.getRawValue())) {
+            targetConfigurations.clear({emitEvent: false});
+            for (const value of sourceConfigurations.getRawValue()) {
+                const group = this.createAdditionalConfigurationForm(value);
+                if (group !== null) {
+                    targetConfigurations.push(group, {emitEvent: false});
+                }
+            }
+            targetConfigurations.updateValueAndValidity();
+        }
     }
 
     /**
@@ -458,6 +622,8 @@ export class DataConfigurationComponent implements OnInit {
 
         const group = this.createColumnConfigurationForm(columnConfiguration, this.fileType);
         (this.attributeForm.controls['configurations'] as FormArray).setControl(position, group);
+        this.linkGroup(position);
+        this.syncGroup(position);
         this.markIgnoredUntouched();
         this.checkUniqueColumnNames();
         this.saveLocalState();
@@ -576,71 +742,9 @@ export class DataConfigurationComponent implements OnInit {
     }
 
     private createColumnConfigurationForm(columnConfiguration: ColumnConfiguration, fileType: FileType | null): FormGroup {
-        const addConfigs = [];
-
-        for (const addConfig of columnConfiguration.configurations) {
-            if (addConfig.getName() === DateFormatConfiguration.NAME) {
-                const dateFormatConfiguration = addConfig as DateFormatConfiguration;
-                addConfigs.push(
-                    this.formBuilder.group({
-                        name: [DateFormatConfiguration.NAME],
-                        dateFormatter: [{
-                            value: dateFormatConfiguration.dateFormatter,
-                            disabled: this.locked
-                        }, {validators: [Validators.required]}],
-                    })
-                );
-            } else if (addConfig.getName() === DateTimeFormatConfiguration.NAME) {
-                const dateTimeFormatConfiguration = addConfig as DateTimeFormatConfiguration;
-                addConfigs.push(
-                    this.formBuilder.group({
-                        name: [DateTimeFormatConfiguration.NAME],
-                        dateTimeFormatter: [{
-                            value: dateTimeFormatConfiguration.dateTimeFormatter,
-                            disabled: this.locked
-                        }, {
-                            validators: [Validators.required]
-                        }],
-                    })
-                );
-            } else if (addConfig.getName() === RangeConfiguration.NAME) {
-                const rangeConfiguration = addConfig as RangeConfiguration;
-                addConfigs.push(
-                    this.formBuilder.group({
-                        name: [RangeConfiguration.NAME],
-                        minValue: [{value: rangeConfiguration.minValue, disabled: this.locked}, {
-                            validators: [Validators.required]
-                        }],
-                        maxValue: [{value: rangeConfiguration.maxValue, disabled: this.locked}, {
-                            validators: [Validators.required]
-                        }],
-                    })
-                );
-            } else if (addConfig.getName() === StringPatternConfiguration.NAME) {
-                const stringPatternConfiguration = addConfig as StringPatternConfiguration;
-                addConfigs.push(
-                    this.formBuilder.group({
-                        name: [StringPatternConfiguration.NAME],
-                        pattern: [{value: stringPatternConfiguration.pattern, disabled: this.locked}, {
-                            validators: [Validators.required]
-                        }],
-                    })
-                );
-            } else if (addConfig.getName() === TextLanguageConfiguration.NAME) {
-                const textLanguageConfiguration = addConfig as TextLanguageConfiguration;
-                addConfigs.push(
-                    this.formBuilder.group({
-                        name: [TextLanguageConfiguration.NAME],
-                        language: [{
-                            value: textLanguageConfiguration.language,
-                            disabled: this.locked
-                        }, {
-                            validators: [Validators.required]
-                        }],
-                    })
-                );
-            }
-        }
+        const addConfigs = columnConfiguration.configurations
+            .map(addConfig => this.createAdditionalConfigurationForm(addConfig))
+            .filter(group => group !== null);
 
         const columnGroup = this.formBuilder.group({
             index: [columnConfiguration.index],
@@ -661,6 +765,51 @@ export class DataConfigurationComponent implements OnInit {
         }, {validators: [this.validateScale(), this.validateDateFormat()]});
 
         return columnGroup;
+    }
+
+    /**
+     * Creates the form of an additional configuration of an attribute.
+     * @param addConfig The configuration or the raw value of its form.
+     * @return The form or null if the configuration is not supported.
+     */
+    private createAdditionalConfigurationForm(configuration: Configuration | Record<string, unknown>): FormGroup | null {
+        const addConfig = configuration as Record<string, unknown>;
+        switch (addConfig['name']) {
+            case DateFormatConfiguration.NAME:
+                return this.formBuilder.group({
+                    name: [DateFormatConfiguration.NAME],
+                    dateFormatter: [{value: addConfig['dateFormatter'], disabled: this.locked},
+                        {validators: [Validators.required]}],
+                });
+            case DateTimeFormatConfiguration.NAME:
+                return this.formBuilder.group({
+                    name: [DateTimeFormatConfiguration.NAME],
+                    dateTimeFormatter: [{value: addConfig['dateTimeFormatter'], disabled: this.locked},
+                        {validators: [Validators.required]}],
+                });
+            case RangeConfiguration.NAME:
+                return this.formBuilder.group({
+                    name: [RangeConfiguration.NAME],
+                    minValue: [{value: addConfig['minValue'], disabled: this.locked},
+                        {validators: [Validators.required]}],
+                    maxValue: [{value: addConfig['maxValue'], disabled: this.locked},
+                        {validators: [Validators.required]}],
+                });
+            case StringPatternConfiguration.NAME:
+                return this.formBuilder.group({
+                    name: [StringPatternConfiguration.NAME],
+                    pattern: [{value: addConfig['pattern'], disabled: this.locked},
+                        {validators: [Validators.required]}],
+                });
+            case TextLanguageConfiguration.NAME:
+                return this.formBuilder.group({
+                    name: [TextLanguageConfiguration.NAME],
+                    language: [{value: addConfig['language'], disabled: this.locked},
+                        {validators: [Validators.required]}],
+                });
+            default:
+                return null;
+        }
     }
 
     /**
@@ -810,6 +959,17 @@ export class DataConfigurationComponent implements OnInit {
             }
 
             return null;
+        }
+    }
+
+    private updateAttributeMatchingOptions(fileType: FileType | null): void {
+        this.attributeMatchingOptions = [
+            {value: 'NAME', label: 'Name'},
+            {value: 'INDEX', label: 'Index'},
+        ];
+        const isFhirFile = fileType === FileType.FHIR_BUNDLE || fileType === FileType.FHIR_NDJSON;
+        if (isFhirFile || this.attributeMatching === 'FHIR_PATH') {
+            this.attributeMatchingOptions.push({value: 'FHIR_PATH', label: 'FHIR path'});
         }
     }
 

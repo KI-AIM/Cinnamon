@@ -21,8 +21,14 @@ export class DataAttribute {
     confidence: number | null;
 }
 
+/**
+ * Strategy for matching the attribute configurations against the attributes in the data.
+ * FHIR_PATH is only available for FHIR files, each configuration matches all attributes with its FHIR path.
+ */
+export type AttributeMatchingStrategy = "NAME" | "INDEX" | "FHIR_PATH";
+
 export class ImportConfiguration {
-    attributeMatching: "NAME" | "INDEX" = "NAME";
+    attributeMatching: AttributeMatchingStrategy = "NAME";
     handleConfigOnly: "ERROR" | "IGNORE" = "ERROR";
     handleDataOnly: "ERROR" | "ESTIMATE_CONFIG" | "REMOVE_ATTRIBUTE" = "ERROR";
     /**

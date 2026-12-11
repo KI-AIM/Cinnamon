@@ -19,6 +19,14 @@ export class AttributeConfigurationComponent implements AfterViewInit {
     @Input() public columnConfigurationForm!: FormGroup;
     @Input() public confidence : number | null = null;
     @Input() public fileType!: FileType | null;
+    /**
+     * FHIR path of the group of attributes the attribute belongs to, null if the attribute is not grouped.
+     */
+    @Input() public fhirPath: string | null = null;
+    /**
+     * Number of attributes in the group including this one, changes to the settings apply to all of them.
+     */
+    @Input() public groupSize: number = 1;
 
     /**
      * The selected presence of the attribute, 'DEFAULT' if it follows the import configuration.

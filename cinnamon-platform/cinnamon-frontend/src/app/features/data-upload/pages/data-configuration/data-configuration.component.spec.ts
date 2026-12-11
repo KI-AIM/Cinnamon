@@ -1,10 +1,11 @@
-import { FormBuilder, FormGroup } from "@angular/forms";
+import { FormArray, FormBuilder, FormGroup } from "@angular/forms";
 import { AttributeImportOverview, DataAttribute } from "@shared/model/attribute-import-overview";
 import { ColumnConfiguration } from "@shared/model/column-configuration";
 import { DataScale } from "@shared/model/data-scale";
 import { DataType } from "@shared/model/data-type";
 import { plainToInstance } from "class-transformer";
-import { of } from "rxjs";
+import { FileType } from "@shared/model/file-configuration";
+import { of, throwError } from "rxjs";
 
 import { DataConfigurationComponent } from "./data-configuration.component";
 
@@ -299,5 +300,107 @@ describe("DataConfigurationComponent", () => {
 		expect(unmatched.map((a: ColumnConfiguration) => [a.name, a.presence ?? null]))
 			.toEqual([["old_name", null], ["discarded", 'OPTIONAL']]);
 		expect(dataService.storeData).toHaveBeenCalledOnceWith();
+	});
+	describe("matching by FHIR path", () => {
+		const names = ["Patient.gender", "Observation[0].valueQuantity.value", "Observation[1].valueQuantity.value",
+			"Observation[0].id", "Observation[1].id"];
+
+		/**
+		 * Creates an overview matched by FHIR path where the first three attributes are configured.
+		 */
+		function fhirOverview(): AttributeImportOverview {
+			const matched = names.slice(0, 3).map((name, index) => column(index, name));
+			matched[1].type = DataType.DECIMAL;
+			matched[2].type = DataType.DECIMAL;
+			return plainToInstance(AttributeImportOverview, {
+				importConfiguration: {
+					attributeMatching: 'FHIR_PATH',
+					handleConfigOnly: 'IGNORE',
+					handleDataOnly: 'ERROR',
+					attributes: [],
+				},
+				matchedAttributes: matched,
+				unmatchedAttributes: [],
+				ignoredAttributes: [],
+				dataAttributes: names.map((name, index) => attribute(index, name)),
+			});
+		}
+
+		beforeEach(() => {
+			component.fileType = FileType.FHIR_BUNDLE;
+			component.initAttributeMatching(fhirOverview(), FileType.FHIR_BUNDLE);
+		});
+
+		it("should group the attributes by their FHIR path", () => {
+			expect(component.groupPaths).toEqual(["Patient.gender", "Observation.valueQuantity.value",
+				"Observation.valueQuantity.value", "Observation.id", "Observation.id"]);
+			expect([0, 1, 2, 3, 4].map(position => component.getGroupSize(position))).toEqual([1, 2, 2, 2, 2]);
+			// Groups of attributes without configuration are assigned as a whole
+			expect(component.assignmentTargets).toEqual([{position: 3, label: "Observation.id (2 attributes)"}]);
+		});
+
+		it("should copy changes to all attributes of the group", () => {
+			row(1).controls['type'].setValue(DataType.INTEGER);
+			row(1).controls['scale'].setValue(DataScale.RATIO);
+			component.setPresence(row(1), 'OPTIONAL');
+			(row(1).controls['configurations'] as FormArray).push(
+				component.createAdditionalConfigurationForm({name: 'RangeConfiguration', minValue: 0, maxValue: 10}));
+
+			expect(row(2).controls['type'].value).toEqual(DataType.INTEGER);
+			expect(row(2).controls['scale'].value).toEqual(DataScale.RATIO);
+			expect(row(2).controls['presence'].value).toEqual('OPTIONAL');
+			expect(row(2).controls['configurations'].getRawValue())
+				.toEqual([{name: 'RangeConfiguration', minValue: 0, maxValue: 10}]);
+			// The name is kept and other groups are not changed
+			expect(row(2).controls['name'].value).toEqual("Observation[1].valueQuantity.value");
+			expect(row(0).controls['type'].value).toEqual(DataType.STRING);
+		});
+
+		it("should apply the estimation to all attributes of the group", () => {
+			component.dataAttributes[3].estimatedConfiguration = column(3, "");
+
+			component.applyEstimation(3);
+
+			expect(row(3).controls['type'].value).toEqual(DataType.STRING);
+			expect(row(4).controls['type'].value).toEqual(DataType.STRING);
+			expect(component.isInvalid).toBeFalse();
+		});
+
+		it("should offer FHIR path matching only for FHIR files", () => {
+			const values = () => component.attributeMatchingOptions.map((o: { value: string }) => o.value);
+			expect(values()).toEqual(['NAME', 'INDEX', 'FHIR_PATH']);
+
+			component.attributeMatching = 'NAME';
+			component.updateAttributeMatchingOptions(FileType.CSV);
+			expect(values()).toEqual(['NAME', 'INDEX']);
+		});
+	});
+
+	it("should not group attributes matched by name", () => {
+		init(overview({unconfigured: [attribute(1, "Observation[0].id"), attribute(3, "Observation[1].id")]}));
+
+		expect(component.getGroupSize(1)).toEqual(1);
+		row(1).controls['type'].setValue(DataType.INTEGER);
+		expect(row(3).controls['type'].value).toEqual(DataType.UNDEFINED);
+		expect(component.assignmentTargets.map((t: { label: string }) => t.label)).toEqual(["Observation[0].id", "Observation[1].id"]);
+	});
+
+	it("should store the matching when changing the matching strategy", () => {
+		init(overview({}));
+
+		component.setAttributeMatching('INDEX');
+
+		const [, , handling] = configurationService.storeAttributeMatching.calls.mostRecent().args;
+		expect(handling).toEqual({attributeMatching: 'INDEX', handleConfigOnly: 'IGNORE'});
+		expect(component.attributeMatching).toEqual('INDEX');
+	});
+
+	it("should keep the matching strategy if changing it fails", () => {
+		init(overview({}));
+		configurationService.storeAttributeMatching.and.returnValue(throwError(() => new Error("conflict")));
+
+		component.setAttributeMatching('INDEX');
+
+		expect(component.attributeMatching).toEqual('NAME');
 	});
 });

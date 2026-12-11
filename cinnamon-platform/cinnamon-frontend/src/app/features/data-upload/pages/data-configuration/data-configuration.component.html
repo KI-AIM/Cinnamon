@@ -63,6 +63,18 @@
     <ng-template #attributeConfiguration>
         <div class="config-input-row mb-2">
             <mat-form-field class="config-input-row-field hide-mat-error-gap">
+                <mat-label>Match configurations by</mat-label>
+                <mat-select id="attributeMatching" [value]="attributeMatching" [disabled]="data.locked.isLocked"
+                            (selectionChange)="setAttributeMatching($event.value)">
+                    <mat-option *ngFor="let option of attributeMatchingOptions" [value]="option.value">
+                        {{ option.label }}
+                    </mat-option>
+                </mat-select>
+                <mat-icon class="icon-enabled" matSuffix (click)="attributeMatchingInfoDialog.handleClick($event)">
+                    info
+                </mat-icon>
+            </mat-form-field>
+            <mat-form-field class="config-input-row-field hide-mat-error-gap">
                 <mat-label>Configurations missing in the data</mat-label>
                 <mat-select id="handleConfigOnly" [value]="handleConfigOnly" [disabled]="data.locked.isLocked"
                             (selectionChange)="setHandleConfigOnly($event.value)">
@@ -107,6 +119,7 @@
                                                  [columnConfigurationForm]="getAttributeForms()[position]"
                                                  [confidence]="getConfidence(position)" [disabled]="data.locked.isLocked"
                                                  [fileType]="data.fileType" (onInput)="checkUniqueColumnNames()"
+                                                 [fhirPath]="groupPaths[position]" [groupSize]="getGroupSize(position)"
                                                  [presence]="getPresence(getAttributeForms()[position])"
                                                  [defaultPresence]="defaultPresence"
                                                  (presenceChange)="setPresence(getAttributeForms()[position], $event)">
@@ -127,6 +140,8 @@
                                                          [columnConfigurationForm]="getAttributeForms()[position]"
                                                          [confidence]="getConfidence(position)"
                                                          [fileType]="data.fileType" (onInput)="checkUniqueColumnNames()"
+                                                         [fhirPath]="groupPaths[position]"
+                                                         [groupSize]="getGroupSize(position)"
                                                          [presence]="getPresence(getAttributeForms()[position])"
                                                          [defaultPresence]="defaultPresence"
                                                          (presenceChange)="setPresence(getAttributeForms()[position], $event)">
@@ -171,7 +186,7 @@
                     <div class="config-input-row no-wrap"
                          [class.attribute-discarded]="!isRequired(attribute)">
                         <div class="config-input-row-label-inline">
-                            <div class="config-input-row-label-inline-header">{{ attribute.name ?? 'column_' + attribute.index }}</div>
+                            <div class="config-input-row-label-inline-header">{{ attribute.fhirPath ?? attribute.name ?? 'column_' + attribute.index }}</div>
                             <div class="config-input-row-label-inline-info">
                                 @if (attribute.presence === 'IGNORED') {
                                     Ignores the attribute if present
@@ -181,11 +196,11 @@
                             </div>
                         </div>
                         <mat-form-field class="config-input-row-field hide-mat-error-gap"
-                                        *ngIf="unconfiguredPositions.length > 0 && attribute.presence !== 'IGNORED'">
-                            <mat-label>Assign to attribute</mat-label>
+                                        *ngIf="assignmentTargets.length > 0 && attribute.presence !== 'IGNORED'">
+                            <mat-label>{{ attributeMatching === 'FHIR_PATH' ? 'Assign to FHIR path' : 'Assign to attribute' }}</mat-label>
                             <mat-select (selectionChange)="assignUnmatchedAttribute(attribute, $event.value)">
-                                <mat-option *ngFor="let position of unconfiguredPositions" [value]="position">
-                                    {{ getAttributeName(position) }}
+                                <mat-option *ngFor="let target of assignmentTargets" [value]="target.position">
+                                    {{ target.label }}
                                 </mat-option>
                             </mat-select>
                         </mat-form-field>
@@ -226,6 +241,50 @@
     </ng-template>
 
 </ng-container>
+
+<app-information-dialog #attributeMatchingInfoDialog title="Match configurations by">
+    <info-explanation>
+        <p>
+            Defines how the configurations are matched to the attributes in the data.
+            Changing it converts the configurations and matches them again.
+        </p>
+    </info-explanation>
+    <info-options>
+        <table class="table">
+            <thead>
+            <tr>
+                <th>Matching</th>
+                <th>Description</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr>
+                <td [class.current-type]="attributeMatching === 'NAME'">Name</td>
+                <td>
+                    Each configuration is matched to the attribute with the same name.
+                    If the data has no header, the configurations are matched by index.
+                </td>
+            </tr>
+            <tr>
+                <td [class.current-type]="attributeMatching === 'INDEX'">Index</td>
+                <td>Each configuration is matched to the attribute at the same position in the data.</td>
+            </tr>
+            <tr>
+                <td [class.current-type]="attributeMatching === 'FHIR_PATH'">FHIR path</td>
+                <td>
+                    Only available for FHIR files.
+                    Each configuration is matched to all attributes with the same FHIR path,
+                    regardless of the position of the resource, e.g.
+                    <q>Observation.valueQuantity.value</q> matches <q>Observation[0].valueQuantity.value</q> and
+                    <q>Observation[1].valueQuantity.value</q>.
+                    These attributes always have the same configuration, changing one of them changes all of them.
+                    Switching to it is only possible if these attributes already have the same configuration.
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </info-options>
+</app-information-dialog>
 
 <app-information-dialog #handleConfigOnlyInfoDialog title="Configurations missing in the data">
     <info-explanation>

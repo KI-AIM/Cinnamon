@@ -15,6 +15,24 @@ import { DataScale } from "./data-scale";
  */
 export type AttributePresence = 'REQUIRED' | 'OPTIONAL' | 'IGNORED';
 
+/**
+ * Pattern of an attribute name of a flattened FHIR resource:
+ * the resource type, the optional position of the resource and the path of the element.
+ */
+const FHIR_COLUMN_PATTERN = /^([A-Z][A-Za-z]*)(?:\[\d+])?\.(.+)$/;
+
+/**
+ * Returns the FHIR path of the given attribute name without the position of the resource,
+ * e.g., Observation.code.coding[0].code for Observation[2].code.coding[0].code.
+ * Matches the FHIR path used by the server for the FHIR_PATH matching strategy.
+ * @param name The name of the attribute.
+ * @return The FHIR path or null if the name is not a FHIR path.
+ */
+export function getFhirPath(name: string): string | null {
+    const match = FHIR_COLUMN_PATTERN.exec(name);
+    return match === null ? null : match[1] + "." + match[2];
+}
+
 export class ColumnConfiguration {
     index: number;
     name: string;
@@ -24,6 +42,11 @@ export class ColumnConfiguration {
      * Only used by the import configuration. If not set, handleConfigOnly decides whether the configuration is required.
      */
     presence?: AttributePresence | null;
+    /**
+     * Only used by the import configuration with the FHIR_PATH matching strategy.
+     * FHIR path of the attributes matched by this configuration, e.g. Observation.valueQuantity.value.
+     */
+    fhirPath?: string | null;
 
     @Transform(transformConfigurations, { toClassOnly: true })
     @Type(() => Configuration)

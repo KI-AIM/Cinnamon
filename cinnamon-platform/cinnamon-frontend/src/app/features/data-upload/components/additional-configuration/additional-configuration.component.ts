@@ -25,6 +25,14 @@ export class AdditionalConfigurationComponent implements OnInit {
     @Input() attrNumber: Number;
     @Input() disabled: boolean = false;
     @Input() form!: FormGroup;
+    /**
+     * FHIR path of the group of attributes the attribute belongs to, null if the attribute is not grouped.
+     */
+    @Input() fhirPath: string | null = null;
+    /**
+     * Number of attributes in the group including this one, changes to the settings apply to all of them.
+     */
+    @Input() groupSize: number = 1;
 
     @ViewChild("dateFormat") dateFormatComponent: DateformatComponent;
     @ViewChild("dateTimeFormat") dateTimeFormatComponent: DatetimeformatComponent;

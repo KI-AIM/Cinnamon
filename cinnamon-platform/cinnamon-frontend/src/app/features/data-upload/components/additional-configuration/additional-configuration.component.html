@@ -8,6 +8,23 @@
 <ng-template #additionalSettings>
     <mat-dialog-content class="mat-typography">
         <div >
+            @if (fhirPath !== null) {
+                <h1>FHIR path</h1>
+                <mat-form-field class="w-100 hide-mat-error-gap">
+                    <mat-label>FHIR path</mat-label>
+                    <input matInput [id]="'fhirPath_' + attrNumber" [value]="fhirPath" disabled>
+                </mat-form-field>
+                <div class="settings-info mt-2">
+                    The attribute is matched by its FHIR path.
+                    @if (groupSize > 1) {
+                        The configuration applies to all {{ groupSize }} attributes with this path,
+                        changes to one of them change all of them.
+                    }
+                </div>
+
+                <hr />
+            }
+
             <h1>Add new configuration</h1>
             <div class="d-flex flex-column">
                 <mat-form-field>

@@ -352,6 +352,9 @@ public class DatabaseService {
 	/**
 	 * Replaces the attribute matching of the original data with the given attributes.
 	 * The matched attributes are not required to cover all attributes in the data, so drafts can be stored.
+	 * Updates the handling of unmatched attributes if given.
+	 * If the handling of attributes only present in the data changes, the attributes are matched again,
+	 * so attributes without configuration are handled by the new strategy.
 	 * Deletes the stored dataset if it is not confirmed.
 	 *
 	 * @param project The project.
@@ -415,7 +418,17 @@ public class DatabaseService {
 		importResult.setIgnoredAttributes(ignored);
 		importResult.setUnmatchedAttributes(createDataConfiguration(request.getUnmatchedAttributes()));
 		updateDataSetConfiguration(importResult);
+		// Uses the previous handling, so attributes ignored by it are not stored as explicitly ignored
 		updateImportConfigurationFromResult(project);
+
+		final ImportConfigurationEntity importConfiguration = project.getOriginalData().getImportConfiguration();
+		if (request.getHandleConfigOnly() != null) {
+			importConfiguration.setHandleConfigOnly(request.getHandleConfigOnly());
+		}
+		if (request.getHandleDataOnly() != null && request.getHandleDataOnly() != importConfiguration.getHandleDataOnly()) {
+			importConfiguration.setHandleDataOnly(request.getHandleDataOnly());
+			matchAttributes(project);
+		}
 
 		projectRepository.save(project);
 		log.debug("Stored attribute matching");

@@ -84,6 +84,21 @@ export class DataConfigurationComponent implements OnInit {
      * Handling of attributes only present in the configuration.
      */
     protected handleConfigOnly: ImportConfiguration['handleConfigOnly'] = 'ERROR';
+    /**
+     * Handling of attributes only present in the data.
+     * Changes are stored immediately, because the attributes are matched again.
+     */
+    protected handleDataOnly: ImportConfiguration['handleDataOnly'] = 'ERROR';
+
+    protected readonly handleConfigOnlyOptions: { value: ImportConfiguration['handleConfigOnly'], label: string }[] = [
+        {value: 'ERROR', label: 'Required'},
+        {value: 'IGNORE', label: 'Optional'},
+    ];
+    protected readonly handleDataOnlyOptions: { value: ImportConfiguration['handleDataOnly'], label: string }[] = [
+        {value: 'ERROR', label: 'Configure manually'},
+        {value: 'ESTIMATE_CONFIG', label: 'Estimate configuration'},
+        {value: 'REMOVE_ATTRIBUTE', label: 'Ignore'},
+    ];
 
     protected pageData$: Observable<{
         dataConfiguration: DataConfiguration,
@@ -249,6 +264,34 @@ export class DataConfigurationComponent implements OnInit {
     }
 
     /**
+     * Changes the handling of attributes only present in the configuration.
+     * Only affects the configurations that do not define a presence.
+     */
+    protected setHandleConfigOnly(handleConfigOnly: ImportConfiguration['handleConfigOnly']): void {
+        this.handleConfigOnly = handleConfigOnly;
+        this.saveLocalState();
+    }
+
+    /**
+     * Changes the handling of attributes only present in the data.
+     * Stores the current matching and matches the attributes again on the server,
+     * so attributes without configuration are handled by the new strategy.
+     */
+    protected setHandleDataOnly(handleDataOnly: ImportConfiguration['handleDataOnly']): void {
+        this.loadingService.setLoadingStatus(true);
+        this.configuration.storeAttributeMatching(
+            this.collectAttributes(), this.configOnlyAttributes, [...this.ignoredAttributes].sort((x, y) => x - y),
+            {handleConfigOnly: this.handleConfigOnly, handleDataOnly: handleDataOnly},
+        ).subscribe({
+            next: () => this.loadingService.setLoadingStatus(false),
+            error: (e) => {
+                this.loadingService.setLoadingStatus(false);
+                this.errorHandlingService.addError(e, "Failed to change the handling of attributes without configuration.");
+            },
+        });
+    }
+
+    /**
      * Returns the selected presence of the attribute of the given form.
      * 'DEFAULT' if the configuration does not define one and follows {@link handleConfigOnly}.
      * @param group The form of the attribute.
@@ -352,6 +395,7 @@ export class DataConfigurationComponent implements OnInit {
         this.configuration.storeAttributeMatching(
             this.collectAttributes(), this.configOnlyAttributes,
             [...this.ignoredAttributes].sort((x, y) => x - y),
+            {handleConfigOnly: this.handleConfigOnly},
         ).pipe(
             switchMap(() => this.dataService.storeData()),
             switchMap(id => {
@@ -383,12 +427,14 @@ export class DataConfigurationComponent implements OnInit {
      */
     private initAttributeMatching(overview: AttributeImportOverview, fileType: FileType | null): void {
         this.handleConfigOnly = overview.importConfiguration.handleConfigOnly;
+        this.handleDataOnly = overview.importConfiguration.handleDataOnly;
 
         const local = this.configuration.localAttributeMatching;
         if (local !== null) {
             this.configOnlyAttributes = local.configOnlyAttributes;
             this.dataOnlyAttributes = local.dataOnlyAttributes;
             this.ignoredAttributes = new Set(local.ignoredAttributes);
+            this.handleConfigOnly = local.handleConfigOnly;
             this.attributeConfigurationForm = this.createConfigurationArrayForm(local.attributes, fileType);
             this.dataOnlyForm = this.createConfigurationArrayForm(local.dataOnlyConfigurations, fileType);
             return;
@@ -437,12 +483,13 @@ export class DataConfigurationComponent implements OnInit {
 
     /**
      * Collects the configurations of all attributes in the data for storing the matching.
-     * Contains the configurations of ignored attributes if they have a type, so they are kept.
+     * Attributes only present in the data are only contained if they have a type,
+     * so unconfigured attributes stay without configuration.
      */
     private collectAttributes(): ColumnConfiguration[] {
         const matched = plainToInstance(DataConfiguration, this.attributeConfigurationForm.getRawValue()).configurations;
         const dataOnly = plainToInstance(DataConfiguration, this.dataOnlyForm.getRawValue()).configurations
-            .filter(c => !this.isIgnored(c.index) || (c.type !== null && c.type !== DataType.UNDEFINED));
+            .filter(c => c.type !== null && c.type !== DataType.UNDEFINED);
         return [...matched, ...dataOnly].sort((x, y) => x.index - y.index);
     }
 
@@ -456,6 +503,7 @@ export class DataConfigurationComponent implements OnInit {
         local.dataOnlyAttributes = this.dataOnlyAttributes;
         local.configOnlyAttributes = this.configOnlyAttributes;
         local.ignoredAttributes = [...this.ignoredAttributes];
+        local.handleConfigOnly = this.handleConfigOnly;
         this.configuration.localAttributeMatching = local;
     }
 

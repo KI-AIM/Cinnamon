@@ -1,10 +1,13 @@
 package de.kiaim.cinnamon.platform.model.dto;
 
 import de.kiaim.cinnamon.model.configuration.data.attributes.ColumnConfiguration;
+import de.kiaim.cinnamon.model.enumeration.HandleConfigOnlyStrategy;
+import de.kiaim.cinnamon.model.enumeration.HandleDataOnlyStrategy;
 import de.kiaim.cinnamon.model.validation.UniqueColumnIndexConstraint;
 import de.kiaim.cinnamon.model.validation.UniqueColumnNamesConstraint;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
+import org.jspecify.annotations.Nullable;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -50,4 +53,19 @@ public class AttributeMatchingRequest {
 	@Schema(description = "Indices of the attributes in the data that are not imported. The configuration of an ignored attribute can be contained in attributes.")
 	@NotNull
 	private List<Integer> ignoredAttributes = new ArrayList<>();
+
+	/**
+	 * New handling of attributes only present in the configuration, null to keep the current one.
+	 */
+	@Schema(description = "New handling of attributes only present in the configuration, null to keep the current one.")
+	@Nullable
+	private HandleConfigOnlyStrategy handleConfigOnly = null;
+
+	/**
+	 * New handling of attributes only present in the data, null to keep the current one.
+	 * If changed, the attributes are matched again, so the new handling is applied to unresolved attributes.
+	 */
+	@Schema(description = "New handling of attributes only present in the data, null to keep the current one. If changed, the attributes are matched again.")
+	@Nullable
+	private HandleDataOnlyStrategy handleDataOnly = null;
 }

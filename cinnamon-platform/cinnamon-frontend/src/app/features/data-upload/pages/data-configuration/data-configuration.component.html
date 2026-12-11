@@ -61,6 +61,33 @@
 
 
     <ng-template #attributeConfiguration>
+        <div class="config-input-row mb-2">
+            <mat-form-field class="config-input-row-field hide-mat-error-gap">
+                <mat-label>Configurations missing in the data</mat-label>
+                <mat-select id="handleConfigOnly" [value]="handleConfigOnly" [disabled]="data.locked.isLocked"
+                            (selectionChange)="setHandleConfigOnly($event.value)">
+                    <mat-option *ngFor="let option of handleConfigOnlyOptions" [value]="option.value">
+                        {{ option.label }}
+                    </mat-option>
+                </mat-select>
+                <mat-icon class="icon-enabled" matSuffix (click)="handleConfigOnlyInfoDialog.handleClick($event)">
+                    info
+                </mat-icon>
+            </mat-form-field>
+            <mat-form-field class="config-input-row-field hide-mat-error-gap">
+                <mat-label>Attributes missing in the configuration</mat-label>
+                <mat-select id="handleDataOnly" [value]="handleDataOnly" [disabled]="data.locked.isLocked"
+                            (selectionChange)="setHandleDataOnly($event.value)">
+                    <mat-option *ngFor="let option of handleDataOnlyOptions" [value]="option.value">
+                        {{ option.label }}
+                    </mat-option>
+                </mat-select>
+                <mat-icon class="icon-enabled" matSuffix (click)="handleDataOnlyInfoDialog.handleClick($event)">
+                    info
+                </mat-icon>
+            </mat-form-field>
+        </div>
+
         In this step you can view the selected/estimated data configuration.<br/>
         Please check the data configuration carefully, especially if the data configuration has been estimated.
 
@@ -204,3 +231,77 @@
     </ng-template>
 
 </ng-container>
+
+<app-information-dialog #handleConfigOnlyInfoDialog title="Configurations missing in the data">
+    <info-explanation>
+        <p>
+            Defines how configurations are handled that do not match any attribute in the data.
+            It is the default for all configurations whose presence is set to <q>Default</q>.
+        </p>
+    </info-explanation>
+    <info-options>
+        <table class="table">
+            <thead>
+            <tr>
+                <th>Handling</th>
+                <th>Description</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr>
+                <td [class.current-type]="handleConfigOnly === 'ERROR'">Required</td>
+                <td>
+                    Configurations must match an attribute in the data.
+                    Unmatched configurations must be assigned or set to optional before confirming.
+                </td>
+            </tr>
+            <tr>
+                <td [class.current-type]="handleConfigOnly === 'IGNORE'">Optional</td>
+                <td>Unmatched configurations are not used and do not prevent confirming.</td>
+            </tr>
+            </tbody>
+        </table>
+    </info-options>
+</app-information-dialog>
+
+<app-information-dialog #handleDataOnlyInfoDialog title="Attributes missing in the configuration">
+    <info-explanation>
+        <p>
+            Defines how attributes in the data are handled that are not matched by any configuration.
+            Changing the handling applies it to all attributes without configuration.
+            Attributes that have been configured or ignored manually are kept.
+        </p>
+    </info-explanation>
+    <info-options>
+        <table class="table">
+            <thead>
+            <tr>
+                <th>Handling</th>
+                <th>Description</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr>
+                <td [class.current-type]="handleDataOnly === 'ERROR'">Configure manually</td>
+                <td>
+                    Attributes without configuration must be configured or ignored before confirming.
+                </td>
+            </tr>
+            <tr>
+                <td [class.current-type]="handleDataOnly === 'ESTIMATE_CONFIG'">Estimate configuration</td>
+                <td>
+                    The configuration of attributes without configuration is estimated from the data.
+                    If the estimation fails, they must be configured or ignored manually.
+                </td>
+            </tr>
+            <tr>
+                <td [class.current-type]="handleDataOnly === 'REMOVE_ATTRIBUTE'">Ignore</td>
+                <td>
+                    Attributes without configuration are not imported.
+                    They can be included again by selecting a presence and configuring them.
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </info-options>
+</app-information-dialog>

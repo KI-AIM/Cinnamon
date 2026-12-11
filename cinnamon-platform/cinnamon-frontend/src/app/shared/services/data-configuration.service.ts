@@ -9,7 +9,7 @@ import { ConfigurationRegisterData } from '../model/configuration-register-data'
 import { Steps } from 'src/app/core/enums/steps';
 import { environments } from "src/environments/environment";
 import { ErrorHandlingService } from './error-handling.service';
-import { AttributeImportOverview, MissingAttribute } from "@shared/model/attribute-import-overview";
+import { AttributeImportOverview, ImportConfiguration, MissingAttribute } from "@shared/model/attribute-import-overview";
 import { ColumnConfiguration } from "@shared/model/column-configuration";
 
 @Injectable({
@@ -124,11 +124,14 @@ export class DataConfigurationService {
      * @param unmatchedAttributes The configurations that do not match any attribute in the data,
      * their presence defines whether they are required.
      * @param ignoredAttributes The indices of the attributes in the data that are not imported.
+     * @param handling The new handling of unmatched attributes, not changed if omitted.
+     * Changing the handling of attributes only present in the data matches the attributes again on the server.
      */
     public storeAttributeMatching(
         attributes: ColumnConfiguration[],
         unmatchedAttributes: ColumnConfiguration[],
         ignoredAttributes: number[],
+        handling: Partial<Pick<ImportConfiguration, 'handleConfigOnly' | 'handleDataOnly'>> = {},
     ): Observable<AttributeImportOverview> {
         return this.projectService.projectIdRequiredOnce$.pipe(
             switchMap(projectId => this.httpClient.put<AttributeImportOverview>(
@@ -137,6 +140,8 @@ export class DataConfigurationService {
                     attributes: attributes,
                     unmatchedAttributes: unmatchedAttributes,
                     ignoredAttributes: ignoredAttributes,
+                    handleConfigOnly: handling.handleConfigOnly ?? null,
+                    handleDataOnly: handling.handleDataOnly ?? null,
                 },
             )),
             map(value => plainToInstance(AttributeImportOverview, value)),
@@ -214,4 +219,8 @@ export class LocalAttributeMatching {
      * Indices of the ignored attributes in the data.
      */
     ignoredAttributes: number[] = [];
+    /**
+     * Handling of attributes only present in the configuration.
+     */
+    handleConfigOnly: ImportConfiguration['handleConfigOnly'] = 'ERROR';
 }

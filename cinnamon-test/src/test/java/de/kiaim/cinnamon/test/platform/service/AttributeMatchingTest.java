@@ -670,6 +670,61 @@ class AttributeMatchingTest extends DatabaseTest {
 	}
 
 	@Test
+	void changingDataOnlyStrategyMatchesAgain() throws ApiException {
+		final List<ColumnConfiguration> attributes = estimatedAttributes();
+		attributes.remove(5);
+		databaseService.storeImportConfiguration(testProject, importConfiguration(
+				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.ERROR,
+				HandleDataOnlyStrategy.ERROR));
+
+		// Removing ignores the unresolved attribute
+		final AttributeMatchingRequest remove = new AttributeMatchingRequest();
+		remove.setAttributes(attributes);
+		remove.setHandleDataOnly(HandleDataOnlyStrategy.REMOVE_ATTRIBUTE);
+		AttributeImportOverview overview = databaseService.storeAttributeMatching(getTestProject(), remove);
+		assertEquals(HandleDataOnlyStrategy.REMOVE_ATTRIBUTE, overview.getImportConfiguration().getHandleDataOnly());
+		assertEquals(List.of(5), overview.getIgnoredAttributes());
+
+		// Attributes ignored by the previous strategy become unresolved again
+		final AttributeMatchingRequest error = new AttributeMatchingRequest();
+		error.setAttributes(attributes);
+		error.setIgnoredAttributes(List.of(5));
+		error.setHandleDataOnly(HandleDataOnlyStrategy.ERROR);
+		overview = databaseService.storeAttributeMatching(getTestProject(), error);
+		assertTrue(overview.getIgnoredAttributes().isEmpty());
+		assertEquals(List.of(5), overview.getDataOnlyAttributes().stream().map(a -> a.getIndex()).toList());
+
+		// Estimating configures the unresolved attribute
+		final AttributeMatchingRequest estimate = new AttributeMatchingRequest();
+		estimate.setAttributes(attributes);
+		estimate.setHandleDataOnly(HandleDataOnlyStrategy.ESTIMATE_CONFIG);
+		overview = databaseService.storeAttributeMatching(getTestProject(), estimate);
+		assertEquals(ALL_COLUMNS, names(overview.getImportConfiguration().getAttributes()));
+		assertTrue(overview.getDataOnlyAttributes().isEmpty());
+	}
+
+	@Test
+	void changingConfigOnlyStrategy() throws ApiException {
+		final List<ColumnConfiguration> attributes = estimatedAttributes();
+		final ColumnConfiguration extra = new ColumnConfiguration(6, "extra", DataType.STRING, DataScale.NOMINAL,
+		                                                          new ArrayList<>());
+		attributes.add(extra);
+		databaseService.storeImportConfiguration(testProject, importConfiguration(
+				attributes, AttributeMatchingStrategy.NAME, HandleConfigOnlyStrategy.ERROR,
+				HandleDataOnlyStrategy.ERROR));
+
+		final AttributeMatchingRequest request = new AttributeMatchingRequest();
+		request.setAttributes(estimatedAttributes());
+		request.setUnmatchedAttributes(List.of(extra));
+		request.setHandleConfigOnly(HandleConfigOnlyStrategy.IGNORE);
+		final AttributeImportOverview overview = databaseService.storeAttributeMatching(getTestProject(), request);
+
+		assertEquals(HandleConfigOnlyStrategy.IGNORE, overview.getImportConfiguration().getHandleConfigOnly());
+		assertEquals(List.of("extra"), names(overview.getConfigOnlyAttributes()));
+		assertNotNull(databaseService.storeOriginalDataset(getTestProject()));
+	}
+
+	@Test
 	void requiredOverridesConfigOnlyStrategy() throws ApiException {
 		final List<ColumnConfiguration> attributes = estimatedAttributes();
 		final ColumnConfiguration extra = new ColumnConfiguration(6, "extra", DataType.STRING, DataScale.NOMINAL,

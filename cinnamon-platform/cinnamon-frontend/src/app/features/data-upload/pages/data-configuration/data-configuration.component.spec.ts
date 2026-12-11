@@ -212,6 +212,36 @@ describe("DataConfigurationComponent", () => {
 		expect(component.isInvalid).toBeTrue();
 	});
 
+	it("should change the handling of configurations missing in the data locally", () => {
+		init(overview({configOnly: [column(7, "old_name")], handleConfigOnly: 'ERROR'}));
+		expect(component.isInvalid).toBeTrue();
+
+		component.setHandleConfigOnly('IGNORE');
+
+		expect(component.defaultPresence).toEqual('OPTIONAL');
+		expect(component.isInvalid).toBeFalse();
+		expect(configurationService.localAttributeMatching.handleConfigOnly).toEqual('IGNORE');
+		expect(configurationService.storeAttributeMatching).not.toHaveBeenCalled();
+
+		// The local handling is kept when initializing again
+		init(overview({configOnly: [column(7, "old_name")], handleConfigOnly: 'ERROR'}));
+		expect(component.handleConfigOnly).toEqual('IGNORE');
+	});
+
+	it("should store the matching when changing the handling of attributes missing in the configuration", () => {
+		init(overview({dataOnly: [missing(1, "b"), missing(3, "d")], ignored: [3]}));
+		component.setHandleConfigOnly('IGNORE');
+
+		component.setHandleDataOnly('REMOVE_ATTRIBUTE');
+
+		expect(configurationService.storeAttributeMatching).toHaveBeenCalledTimes(1);
+		const [attributes, , ignored, handling] = configurationService.storeAttributeMatching.calls.mostRecent().args;
+		// Unconfigured attributes are not sent, so the new handling applies to them
+		expect(attributes.map((a: ColumnConfiguration) => a.name)).toEqual(["a", "c"]);
+		expect(ignored).toEqual([3]);
+		expect(handling).toEqual({handleConfigOnly: 'IGNORE', handleDataOnly: 'REMOVE_ATTRIBUTE'});
+	});
+
 	it("should keep the local state", () => {
 		init(overview({dataOnly: [missing(1, "b")]}));
 		component.setIgnored(1, true);

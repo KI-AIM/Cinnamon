@@ -83,6 +83,12 @@ public class ProcessService {
 	 */
 	private static final long DELAY_START_NEXT = 1;
 
+	/**
+	 * Number of times a callback continuation is retried when the process state
+	 * is still being committed by the callback transaction.
+	 */
+	private static final int MAX_START_NEXT_RETRIES = 3;
+
 	private final boolean sslEnabled;
 	private final int port;
 	private final String contextPath;
@@ -572,7 +578,13 @@ public class ProcessService {
 
 		if (process instanceof ExternalProcessEntity externalProcess) {
 			final Map<String, String> contextMap = MDC.getCopyOfContextMap();
-			// Create an async task so the callback can be finished, to free up the connection to the external server
+			final Long executionStepId = externalProcess.getExecutionStep().getId();
+			final Integer nextJobIndex = process.getJobIndex() + 1;
+			final ExternalEndpoint endpoint = externalProcess.getJob().getEndpoint();
+
+			// Run the continuation asynchronously so the callback can return without holding
+			// the connection to the external server. The transition itself is transactional
+			// and retried below if it races the callback transaction's commit.
 			taskScheduler.schedule(() -> {
 				if (contextMap != null) {
 					MDC.setContextMap(contextMap);
@@ -580,13 +592,12 @@ public class ProcessService {
 				try {
 					// Start the next step of this process
 					if (!containsError) {
-						transactionTemplate.executeWithoutResult(
-								status -> tryStartNext(externalProcess.getExecutionStep().getId(), process.getJobIndex() + 1));
+						tryStartNext(executionStepId, nextJobIndex, 0);
 					}
 
 					// Start the next process of the same step
 					transactionTemplate.executeWithoutResult(
-							status -> startScheduledProcess(externalProcess.getJob().getEndpoint(), instance));
+							status -> startScheduledProcess(endpoint, instance));
 				} finally {
 					MDC.clear();
 				}
@@ -617,12 +628,53 @@ public class ProcessService {
 		return containsError;
 	}
 
-	private void tryStartNext(final Long stageId, final Integer jobIndex) {
+	private void tryStartNext(final Long stageId, final Integer jobIndex, final int attempt) {
 		try {
-			final ExecutionStepEntity stage = executionStepRepository.findById(stageId).orElseThrow();
-			startNext(stage, jobIndex);
+			// Keep the transaction boundary outside the exception handler. If startNext
+			// fails after changing the stage to RUNNING, the transaction must roll back.
+			transactionTemplate.executeWithoutResult(status -> {
+				final ExecutionStepEntity stage = executionStepRepository.findById(stageId).orElseThrow();
+				try {
+					startNext(stage, jobIndex);
+				} catch (final Exception e) {
+					// TransactionTemplate callbacks cannot declare checked exceptions.
+					// Re-throwing as unchecked is intentional so the transaction rolls back.
+					throw new IllegalStateException("Failed to start the next process", e);
+				}
+			});
 		} catch (final Exception e) {
-			log.error("Failed to start process!", e);
+			if (attempt < MAX_START_NEXT_RETRIES) {
+				log.warn("Failed to start the next process; retrying ({}/{}).", attempt + 1,
+				         MAX_START_NEXT_RETRIES, e);
+				taskScheduler.schedule(() -> tryStartNext(stageId, jobIndex, attempt + 1),
+				                      Instant.now().plusSeconds(DELAY_START_NEXT));
+			} else {
+				log.error("Failed to start process after {} attempts!", MAX_START_NEXT_RETRIES, e);
+				markStageTransitionFailed(stageId, e.getMessage());
+			}
+		}
+	}
+
+	/**
+	 * Prevents a failed continuation from leaving the stage looking like it is
+	 * still running forever. The completed process itself is kept finished so
+	 * its generated result remains available for recovery or inspection.
+	 */
+	private void markStageTransitionFailed(final Long stageId, @Nullable final String message) {
+		try {
+			transactionTemplate.executeWithoutResult(status -> {
+				final ExecutionStepEntity stage = executionStepRepository.findById(stageId).orElseThrow();
+				if (stage.getStatus() == StageStatus.RUNNING) {
+					stage.setStatus(StageStatus.ERROR);
+					stage.setCurrentProcessIndex(null);
+					final ExternalProcessEntity currentProcess = stage.getCurrentProcess();
+					if (currentProcess != null) {
+						currentProcess.setStatus(message);
+					}
+				}
+			});
+		} catch (final Exception transitionException) {
+			log.error("Failed to mark stage transition as an error!", transitionException);
 		}
 	}
 

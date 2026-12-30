@@ -31,7 +31,12 @@ export class TextAnonymizationConfigurationComponent implements AdditionalConfig
     @Input() public defaultEnabled = true;
     protected readonly AnonymizationMode = AnonymizationMode;
     protected readonly ModelType = ModelType;
+    protected readonly TextAnonymizationType = TextAnonymizationType;
     protected readonly modelTypes: ModelType[] = Object.values(ModelType);
+    protected readonly surrogationLocales = [
+        {value: 'de_DE', label: 'German (Germany)'},
+        {value: 'en_US', label: 'English (United States)'},
+    ];
 
     protected readonly modelTypeInfo: ConfigurationInputDefinition = {
         name: 'modelType',
@@ -100,6 +105,20 @@ export class TextAnonymizationConfigurationComponent implements AdditionalConfig
         min_value: null,
         max_value: null,
         values: Object.values(AnonymizationMode),
+        switch: null,
+    };
+
+    protected readonly surrogationLocaleInfo: ConfigurationInputDefinition = {
+        name: 'surrogationLocale',
+        type: ConfigurationInputType.STRING,
+        label: 'Surrogate locale',
+        description: 'Locale used for generated names when pseudonymization is selected.',
+        default_value: 'de_DE',
+        mandatory: false,
+        invert: null,
+        min_value: null,
+        max_value: null,
+        values: this.surrogationLocales.map(locale => locale.value),
         switch: null,
     };
 
@@ -221,7 +240,7 @@ export class TextAnonymizationConfigurationComponent implements AdditionalConfig
     }
 
     protected resetToDefault(
-        field: 'modelType' | 'llmProfile' | 'columns' | 'confidenceThreshold' | 'anonymizationMode',
+        field: 'modelType' | 'llmProfile' | 'columns' | 'confidenceThreshold' | 'anonymizationMode' | 'surrogationLocale',
     ): void {
         const defaults = {
             modelType: ModelType.XLM_ROBERTA,
@@ -229,6 +248,7 @@ export class TextAnonymizationConfigurationComponent implements AdditionalConfig
             columns: this.textColumns.map(column => column.name),
             confidenceThreshold: 0.9,
             anonymizationMode: AnonymizationMode.Redact,
+            surrogationLocale: 'de_DE',
         };
 
         this.textConfigGroup.get(field)?.setValue(defaults[field]);

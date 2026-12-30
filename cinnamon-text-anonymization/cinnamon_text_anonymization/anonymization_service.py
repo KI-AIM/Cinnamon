@@ -4,10 +4,12 @@ from typing import Any
 
 import pandas as pd
 
+from cinnamon_text_anonymization.detection_rules import augment_entities
 from cinnamon_text_anonymization.inference import utils
 from cinnamon_text_anonymization.inference.inference_model import InferenceModel
 from cinnamon_text_anonymization.inference.llm_inference import LlmInferenceModel
 from cinnamon_text_anonymization.inference.utils import resolve_overlapping_entities
+from cinnamon_text_anonymization.surrogation import SurrogationService
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +54,12 @@ def get_ner_model(model_type: str,
     )
 
 
-def apply_anonymization_mode(text: str, entities: list[dict], anonymization_mode: str) -> str:
+def apply_anonymization_mode(
+    text: str,
+    entities: list[dict],
+    anonymization_mode: str,
+    surrogation_service: SurrogationService | None = None,
+) -> str:
     """Replaces detected entity spans according to the anonymization mode.
 
     Args:
@@ -60,15 +67,11 @@ def apply_anonymization_mode(text: str, entities: list[dict], anonymization_mode
         entities (list[dict]): Detected entities with labels and character offsets.
         anonymization_mode (str): The transformation applied to detected entities,
             can be "pseudonymize" or "redact".
+        surrogation_service (SurrogationService): The surrogation service used for the pseudonymization.
 
     Returns:
         The transformed text.
     """
-    if anonymization_mode == "pseudonymize":
-        logger.warning(
-            "Pseudonymization is not implemented yet; falling back to redaction."
-        )
-
     result = text
 
     entities = resolve_overlapping_entities(text, entities)
@@ -78,7 +81,13 @@ def apply_anonymization_mode(text: str, entities: list[dict], anonymization_mode
         key=lambda item: item["start"],
         reverse=True,
     ):
-        replacement = f"[{entity['label']}]"
+        if anonymization_mode == "pseudonymize":
+            if surrogation_service is None:
+                surrogation_service = SurrogationService()
+            original = text[entity["start"] : entity["end"]]
+            replacement = surrogation_service.surrogate(entity["label"], original)
+        else:
+            replacement = f"[{entity['label']}]"
 
         result = result[: entity["start"]] + replacement + result[entity["end"] :]
 
@@ -89,7 +98,9 @@ def process_texts(texts: list[str],
                   ner_model: NerModel,
                   confidence_threshold: float,
                   anonymization_mode: str,
-                  progress_callback: Callable[[int], None] | None = None) -> list[str]:
+                  progress_callback: Callable[[int], None] | None = None,
+                  surrogation_service: SurrogationService | None = None,
+                  apply_detection_rules: bool = True) -> list[str]:
     """Runs NER and anonymization on a batch of texts.
 
     Args:
@@ -100,12 +111,18 @@ def process_texts(texts: list[str],
         progress_callback: Called after completed text values. LLM inference
             reports one value at a time; NER inference reports one batch at a
             time.
+        surrogation_service (SurrogationService): The surrogation service used for the pseudonymization.
+        apply_detection_rules: Whether e-mail and date fallback matches should
+            supplement model predictions.
 
     Returns:
         The anonymized texts in the same order as the input texts.
     """
     if not texts:
         return []
+
+    if anonymization_mode == "pseudonymize" and surrogation_service is None:
+        surrogation_service = SurrogationService()
 
     anonymized_texts = []
 
@@ -126,12 +143,15 @@ def process_texts(texts: list[str],
                 for entity in entities
                 if entity["score"] >= confidence_threshold
             ]
+            if apply_detection_rules:
+                filtered_entities = augment_entities(text, filtered_entities)
 
             anonymized_texts.append(
                 apply_anonymization_mode(
                     text,
                     filtered_entities,
                     anonymization_mode,
+                    surrogation_service=surrogation_service,
                 )
             )
 
@@ -148,7 +168,9 @@ def process_column(data: pd.DataFrame,
                    ner_model: NerModel,
                    confidence_threshold: float,
                    anonymization_mode: str,
-                   progress_callback: Callable[[int], None] | None = None) -> None:
+                   progress_callback: Callable[[int], None] | None = None,
+                   surrogation_service: SurrogationService | None = None,
+                   apply_detection_rules: bool = True) -> None:
     """Processes the values of `column_position` in `data`.
 
     Args:
@@ -158,6 +180,8 @@ def process_column(data: pd.DataFrame,
         ner_model (InferenceModel): The model used for named entity recognition (NER).
         confidence_threshold (float): Minimum entity confidence score to accept.
         anonymization_mode (str): Transformation applied to detected entities.
+        apply_detection_rules (bool): Whether to apply rule based coverage for entities missed by the model,
+            currently we support missed e-mails and dates.
     """
     column = data.iloc[:, column_position]
 
@@ -171,6 +195,8 @@ def process_column(data: pd.DataFrame,
         confidence_threshold=confidence_threshold,
         anonymization_mode=anonymization_mode,
         progress_callback=progress_callback,
+        surrogation_service=surrogation_service,
+        apply_detection_rules=apply_detection_rules,
     )
 
     result.loc[mask, result.columns[column_position]] = anonymized_texts
@@ -181,7 +207,9 @@ def anonymize_data(data: pd.DataFrame,
                    ner_model: NerModel,
                    confidence_threshold: float,
                    anonymization_mode: str,
-                   progress_callback: Callable[[int], None] | None = None) -> pd.DataFrame:
+                   progress_callback: Callable[[int], None] | None = None,
+                   surrogation_locale: str = "de_DE",
+                   apply_detection_rules: bool = True) -> pd.DataFrame:
     """Anonymizes configured text columns in a DataFrame.
 
     Args:
@@ -190,6 +218,9 @@ def anonymize_data(data: pd.DataFrame,
         ner_model (NerModel): NER model used for entity detection.
         confidence_threshold (float): Minimum entity confidence score to accept.
         anonymization_mode (str): Transformation applied to detected entities.
+        surrogation_locale (str): Faker locale used for pseudonym generation.
+        apply_detection_rules (bool): Whether to apply rule based coverage for entities missed by the model,
+            currently we support missed e-mails and dates.
 
     Returns:
         A copy of `data` with anonymized `target_columns`.
@@ -203,6 +234,13 @@ def anonymize_data(data: pd.DataFrame,
 
     if data.empty:
         return result
+
+    # All rows and columns in this job share one mapping and date shift.
+    surrogation_service = (
+        SurrogationService(locale=surrogation_locale)
+        if anonymization_mode == "pseudonymize"
+        else None
+    )
 
     for column_name in target_columns:
         if column_name not in data.columns:
@@ -222,6 +260,8 @@ def anonymize_data(data: pd.DataFrame,
             confidence_threshold=confidence_threshold,
             anonymization_mode=anonymization_mode,
             progress_callback=progress_callback,
+            surrogation_service=surrogation_service,
+            apply_detection_rules=apply_detection_rules,
         )
 
     return result
@@ -261,6 +301,7 @@ def run_anonymization(
         )
 
     confidence_threshold = float(config.get("confidenceThreshold", DEFAULT_CONFIDENCE_THRESHOLD))
+    surrogation_locale = str(config.get("surrogationLocale", "de_DE")).strip() or "de_DE"
 
     llm_profile = config.get("llmProfile", None)
     llm_profile_configuration = (
@@ -274,6 +315,13 @@ def run_anonymization(
             f"Unsupported anonymization type {anonymization_type!r}. "
             "Expected PII or SENSITIVE."
         )
+
+    if anonymization_type == "SENSITIVE" and anonymization_mode == "pseudonymize":
+        logger.warning(
+            "Pseudonymization is not implemented for sensitive labels; falling back to redaction."
+        )
+        anonymization_mode = "redact"
+
     if model_type == "LLM":
         if llm_profile is None:
             raise ValueError("No LLM Profile provided for the LLM model")
@@ -310,4 +358,6 @@ def run_anonymization(
         confidence_threshold=confidence_threshold,
         anonymization_mode=anonymization_mode,
         progress_callback=progress_callback,
+        surrogation_locale=surrogation_locale,
+        apply_detection_rules=anonymization_type == "PII",
     )

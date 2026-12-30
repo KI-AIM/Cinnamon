@@ -201,7 +201,8 @@ def run_anonymization_job(session_key: str, callback_url: str, data: pd.DataFram
                             "llmProfile":"BIH GPU",
                             "columns": ["dokument_text"],
                             "confidenceThreshold":0.9,
-                            "anonymizationMode":"redact"},
+                            "anonymizationMode":"redact",
+                            "surrogationLocale":"de_DE"},
 
                             "sensitive": {
                             "enabled": true,

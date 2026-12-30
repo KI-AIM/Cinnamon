@@ -21,6 +21,7 @@ dependencies = [
     "instructor==1.16.0",
     "openai==2.54.0",
     "pydantic==2.13.5",
+    "Faker==40.83.0",
 ]
 
 [project.optional-dependencies]

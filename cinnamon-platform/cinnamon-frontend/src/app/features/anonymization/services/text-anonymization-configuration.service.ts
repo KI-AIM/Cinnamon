@@ -18,6 +18,7 @@ export class TextAnonymizationConfiguration extends ConfigurationObject {
     columns: string[] = [];
     confidenceThreshold: number = 0.90;
     anonymizationMode: AnonymizationMode = AnonymizationMode.Redact;
+    surrogationLocale: string = 'de_DE';
     modelType: ModelType = ModelType.XLM_ROBERTA;
     llmProfile: string = '';
     llmProfileConfiguration: LlmProfileConfiguration | null = null;
@@ -144,6 +145,10 @@ export class TextAnonymizationConfigurationService {
                     disabled,
                 }, Validators.required,
             ),
+            surrogationLocale: new FormControl({
+                value: value.surrogationLocale ?? 'de_DE',
+                disabled,
+            }),
         });
     }
 }
